@@ -11,20 +11,13 @@ import {
   ActivityIndicator,
   Alert,
   Modal,
-<<<<<<< Updated upstream
   Share,
-=======
->>>>>>> Stashed changes
   Image,
   Platform,
 } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
 import { useAuth } from '../context/AuthContext';
-<<<<<<< Updated upstream
 import { settingsService, tableService } from '../services/cafeApi';
-=======
-import { settingsService, tableService, reportsService } from '../services/cafeApi';
->>>>>>> Stashed changes
 import { useRealTimeSync } from '../services/realTimeSyncService';
 import { CafeSettingsConfig, CafeTable, CafePaymentMethodConfig } from '../types';
 import { CafeHeader } from '../components/CafeHeader';
@@ -71,13 +64,9 @@ export type SettingsTab =
   | 'receipt'
   | 'printer'
   | 'tables'
-<<<<<<< Updated upstream
   | 'language'
   | 'account'
   | 'plans';
-=======
-  | 'language';
->>>>>>> Stashed changes
 
 interface TabCategory {
   groupName: string;
@@ -110,10 +99,7 @@ const SETTINGS_CATEGORIES: TabCategory[] = [
     tabs: [
       { id: 'printer', label: 'Hardware & Thermal Printer', icon: 'printer' },
       { id: 'tables', label: 'Tables & Floor Layout', icon: 'grid' },
-<<<<<<< Updated upstream
       { id: 'account', label: 'Security & Data Reset', icon: 'shield' },
-=======
->>>>>>> Stashed changes
     ],
   },
 ];
@@ -193,7 +179,6 @@ const getPaymentMethodVisual = (name: string) => {
 };
 
 export const SettingsScreen: React.FC = () => {
-<<<<<<< Updated upstream
   const { businessId, user, logout, isOwner, isSingleUser, isBranchUser, selectedBranchId, branches } = useAuth();
   const hqBranchId = branches?.[0]?.id;
   const effectiveBranchId = selectedBranchId != null ? Number(selectedBranchId) : user?.branchId != null ? Number(user.branchId) : (hqBranchId ?? 1);
@@ -201,12 +186,6 @@ export const SettingsScreen: React.FC = () => {
   // Upgrade Plan and Bank Details are allowed for Single Users and Central Admin/Owner.
   // They are strictly hidden for branch accounts/outlets.
   const canAccessPlansAndBank = !isBranchUser;
-=======
-  const { businessId, user, logout, isOwner, selectedBranchId, branches } = useAuth();
-  const hqBranchId = branches?.[0]?.id;
-  const effectiveBranchId = selectedBranchId != null ? Number(selectedBranchId) : user?.branchId != null ? Number(user.branchId) : (hqBranchId ?? 1);
-  const isMainBranchAdmin = isOwner && (selectedBranchId == null || !user?.branchId || effectiveBranchId === Number(user?.branchId) || effectiveBranchId === Number(hqBranchId) || effectiveBranchId === 1);
->>>>>>> Stashed changes
   const { language, changeLanguage, tr, tDb } = useCafeLanguage();
 
   const [activeTab, setActiveTab] = useState<SettingsTab>('business');
@@ -216,11 +195,6 @@ export const SettingsScreen: React.FC = () => {
   const [loading, setLoading] = useState<boolean>(true);
   const [saving, setSaving] = useState<boolean>(false);
   const [refreshing, setRefreshing] = useState<boolean>(false);
-<<<<<<< Updated upstream
-=======
-  const [exportingBackupFormat, setExportingBackupFormat] = useState<'pdf' | 'csv' | null>(null);
-  const [backupEmailSending, setBackupEmailSending] = useState<boolean>(false);
->>>>>>> Stashed changes
   const lastLocalSaveAtRef = useRef<number>(0);
 
   // Universal Thermal Printer Manager State
@@ -279,10 +253,7 @@ export const SettingsScreen: React.FC = () => {
   const [addMethodModalVisible, setAddMethodModalVisible] = useState<boolean>(false);
   const [newMethodName, setNewMethodName] = useState<string>('');
   const [statePickerVisible, setStatePickerVisible] = useState<boolean>(false);
-<<<<<<< Updated upstream
   const [currencyModalVisible, setCurrencyModalVisible] = useState<boolean>(false);
-=======
->>>>>>> Stashed changes
   const [dateFormatModalVisible, setDateFormatModalVisible] = useState<boolean>(false);
   const [timezoneModalVisible, setTimezoneModalVisible] = useState<boolean>(false);
   const [addTableModalVisible, setAddTableModalVisible] = useState<boolean>(false);
@@ -303,7 +274,6 @@ export const SettingsScreen: React.FC = () => {
   const [previewPaperWidth, setPreviewPaperWidth] = useState<'80mm' | '58mm'>('80mm');
   const [previewDocType, setPreviewDocType] = useState<'RECEIPT' | 'KOT'>('RECEIPT');
   const [previewOrderMode, setPreviewOrderMode] = useState<'DINE_IN' | 'TAKEAWAY'>('DINE_IN');
-<<<<<<< Updated upstream
 
   // Plan & Subscription Upgrade State
   const [billingCycle, setBillingCycle] = useState<'MONTHLY' | 'ANNUAL'>('MONTHLY');
@@ -313,8 +283,6 @@ export const SettingsScreen: React.FC = () => {
   const handleUpgradePlan = (_planId: string, _planName: string) => {
     navigate('PlanUpgrade');
   };
-=======
->>>>>>> Stashed changes
 
   // Localization & Language State
   const [selectedLanguage, setSelectedLanguage] = useState<CafeLanguage>(language);
@@ -515,7 +483,6 @@ export const SettingsScreen: React.FC = () => {
     }
   };
 
-<<<<<<< Updated upstream
   const getCurrencyDisplay = (val?: string) => {
     const c = val || '';
     if (c.includes('USD') || c.includes('$')) return 'US Dollar ($)';
@@ -524,8 +491,6 @@ export const SettingsScreen: React.FC = () => {
     return 'Indian Rupee (₹)';
   };
 
-=======
->>>>>>> Stashed changes
   const getDateFormatDisplay = (val?: string) => {
     if (val === 'DD/MM/YYYY') return '27/10/2026 (DD/MM/YYYY)';
     if (val === 'YYYY-MM-DD') return '2026-10-27 (YYYY-MM-DD)';
@@ -897,7 +862,6 @@ export const SettingsScreen: React.FC = () => {
         ...form,
         paymentMethodItems: paymentMethodsList,
       };
-<<<<<<< Updated upstream
       if (!canAccessPlansAndBank) {
         delete formToSave.bankName;
         delete formToSave.accountHolderName;
@@ -936,38 +900,6 @@ export const SettingsScreen: React.FC = () => {
         dirtyPatch.walletEnabled = false;
       }
 
-=======
-
-      // Send only changed fields over HTTP to make Save instant (skips re-uploading unchanged base64 logo)
-      const dirtyPatch: Partial<CafeSettingsConfig> = {};
-      if (savedForm) {
-        for (const key of Object.keys(formToSave) as Array<keyof CafeSettingsConfig>) {
-          if (JSON.stringify(formToSave[key]) !== JSON.stringify((savedForm as any)[key])) {
-            (dirtyPatch as any)[key] = formToSave[key];
-          }
-        }
-      }
-      if (
-        dirtyPatch.paymentMethodItems !== undefined ||
-        dirtyPatch.paymentMethods !== undefined ||
-        dirtyPatch.onlinePaymentMethods !== undefined ||
-        dirtyPatch.cashEnabled !== undefined ||
-        dirtyPatch.upiEnabled !== undefined ||
-        dirtyPatch.cardEnabled !== undefined ||
-        dirtyPatch.enableCash !== undefined ||
-        dirtyPatch.enableUPI !== undefined ||
-        dirtyPatch.enableCard !== undefined
-      ) {
-        dirtyPatch.paymentMethodItems = paymentMethodsList;
-        dirtyPatch.paymentMethods = formToSave.paymentMethods;
-        dirtyPatch.onlinePaymentMethods = formToSave.onlinePaymentMethods;
-        dirtyPatch.cashEnabled = formToSave.cashEnabled;
-        dirtyPatch.upiEnabled = formToSave.upiEnabled;
-        dirtyPatch.cardEnabled = formToSave.cardEnabled;
-        dirtyPatch.walletEnabled = false;
-      }
-
->>>>>>> Stashed changes
       lastLocalSaveAtRef.current = Date.now();
       const updated = await settingsService.updateSettings(
         businessId,
@@ -1009,16 +941,11 @@ export const SettingsScreen: React.FC = () => {
   };
 
   const allTabs = useMemo(() => {
-<<<<<<< Updated upstream
     return SETTINGS_CATEGORIES.flatMap((c) => c.tabs).filter((tab) => {
       if (tab.id === 'plans' && !canAccessPlansAndBank) return false;
       return true;
     });
   }, [canAccessPlansAndBank]);
-=======
-    return SETTINGS_CATEGORIES.flatMap((c) => c.tabs);
-  }, []);
->>>>>>> Stashed changes
 
   if (loading && !refreshing) {
     return <SettingsSkeleton />;
@@ -1089,14 +1016,10 @@ export const SettingsScreen: React.FC = () => {
           {activeTab === 'business' && form && (
             <View style={styles.sectionWrap}>
               <View style={[styles.panelCard, SHADOWS.card]}>
-<<<<<<< Updated upstream
                 <Text style={styles.panelTitle}>{"Business & Café Profile"}</Text>
                 <Text style={styles.panelSubtitle}>
                   {"Manage brand details, receipt headers, official contacts, and business identifiers printed on customer bills."}
                 </Text>
-=======
-                <Text style={[styles.panelTitle, { marginBottom: 10 }]}>{"Business & Café Profile"}</Text>
->>>>>>> Stashed changes
 
                 {/* Brand Identity & Logo Card (Exact Web Match) */}
                 <View style={styles.brandLogoCard}>
@@ -1252,7 +1175,6 @@ export const SettingsScreen: React.FC = () => {
                   />
                 </View>
 
-<<<<<<< Updated upstream
                 {/* Row 5: Regional Formats as Dropdowns (Base Currency, Standard Date & Timestamp, Timezone) */}
                 <View style={styles.inputGroup}>
                   <Text style={styles.inputLabel}>{"Base Currency"}</Text>
@@ -1497,11 +1419,6 @@ export const SettingsScreen: React.FC = () => {
               {/* 2. Billing Cycle Switcher */}
               <View style={[styles.panelCard, SHADOWS.card, { paddingVertical: 12 }]}>
                 <View style={styles.planCycleToggleWrap}>
-=======
-                {/* Row 5: Regional Formats as Dropdowns (Standard Date & Timestamp, Timezone) */}
-                <View style={styles.inputGroup}>
-                  <Text style={styles.inputLabel}>{"Standard Date & Timestamp"}</Text>
->>>>>>> Stashed changes
                   <TouchableOpacity
                     style={styles.pickerSelector}
                     onPress={() => setDateFormatModalVisible(true)}
@@ -3125,7 +3042,6 @@ export const SettingsScreen: React.FC = () => {
           )}
 
           {/* ========================================================================= */}
-<<<<<<< Updated upstream
           {/* 7. SECURITY & DATA RESET TAB (Account)                                    */}
           {/* ========================================================================= */}
           {activeTab === 'account' && form && (
@@ -3239,8 +3155,6 @@ export const SettingsScreen: React.FC = () => {
             </View>
           )}
 
-=======
->>>>>>> Stashed changes
           {/* Sticky Floating Save / Discard Bar (when isDirty) */}
           {isDirty && (
             <View style={styles.bottomActionBar}>
@@ -3439,7 +3353,6 @@ export const SettingsScreen: React.FC = () => {
         </View>
       </Modal>
 
-<<<<<<< Updated upstream
       {/* Base Currency Modal */}
       <Modal
         visible={currencyModalVisible}
@@ -3485,8 +3398,6 @@ export const SettingsScreen: React.FC = () => {
         </View>
       </Modal>
 
-=======
->>>>>>> Stashed changes
       {/* Standard Date & Timestamp Modal */}
       <Modal
         visible={dateFormatModalVisible}

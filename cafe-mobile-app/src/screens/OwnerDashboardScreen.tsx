@@ -25,15 +25,9 @@ import { Feather } from '@expo/vector-icons';
 import { useNavigation, useFocusEffect } from '@react-navigation/native';
 import { useAuth } from '../context/AuthContext';
 import { useCafeLanguage } from '../utils/useCafeLanguage';
-<<<<<<< Updated upstream
 import { branchService, ownerReportService, OwnerReportsResponse } from '../services/cafeApi';
 import { useRealTimeSync } from '../services/realTimeSyncService';
 import { CafeBranch, CreateBranchRequest } from '../types';
-=======
-import { branchService, ownerReportService, settingsService, billService, OwnerReportsResponse } from '../services/cafeApi';
-import { useRealTimeSync } from '../services/realTimeSyncService';
-import { CafeBranch, CafeBill, CafeSettingsConfig, CreateBranchRequest } from '../types';
->>>>>>> Stashed changes
 import { toast } from '../services/cafeToastService';
 import { COLORS } from '../theme/cafeTheme';
 import { GsapScreenWrapper } from '../components/GsapScreenWrapper';
@@ -352,7 +346,6 @@ export const OwnerDashboardScreen: React.FC = () => {
         themeMode: loadedMode,
       });
 
-<<<<<<< Updated upstream
       // Load Branches live from backend strictly for this business
       try {
         const tenantKey = `@cafe_branches_biz_${businessId || 1}`;
@@ -383,53 +376,6 @@ export const OwnerDashboardScreen: React.FC = () => {
             }
           } catch {}
           setBranches(localBranches);
-=======
-      let cachedLocalBranches: CafeBranch[] = [];
-      if (!silent) {
-        if (storageMap[fullSettingsKey]) {
-          try {
-            const cachedCfg = JSON.parse(storageMap[fullSettingsKey]);
-            if (cachedCfg && typeof cachedCfg === 'object') {
-              setCafeSettingsObj(cachedCfg);
-              const loadedBank = {
-                bankName: cachedCfg.bankName || '',
-                accountHolderName: cachedCfg.accountHolderName || '',
-                accountNumber: cachedCfg.accountNumber || '',
-                ifscCode: cachedCfg.ifscCode || '',
-                upiId: cachedCfg.upiId || '',
-                bankPhoneNumber: cachedCfg.bankPhoneNumber || '',
-              };
-              setBankForm(loadedBank);
-              setInitialBankForm(loadedBank);
-              hydratedFromCache = true;
-            }
-          } catch {}
-        }
-
-        if (storageMap[billsKey]) {
-          try {
-            const cachedBills = JSON.parse(storageMap[billsKey]);
-            if (Array.isArray(cachedBills) && cachedBills.length > 0) {
-              setAllRecentBills(cachedBills.filter((b: any) => String(b.status || '').toUpperCase() !== 'CANCELLED'));
-              hydratedFromCache = true;
-            }
-          } catch {}
-        }
-
-        if (storageMap[tenantKey]) {
-          try {
-            const parsedBranches = JSON.parse(storageMap[tenantKey]);
-            if (Array.isArray(parsedBranches)) {
-              cachedLocalBranches = parsedBranches.filter(
-                (b: CafeBranch) => !DUMMY_BRANCH_NAMES.includes(b.branchName) && (b.businessId === bizId || !b.businessId)
-              );
-              if (cachedLocalBranches.length > 0) {
-                setBranches(cachedLocalBranches);
-                hydratedFromCache = true;
-              }
-            }
-          } catch {}
->>>>>>> Stashed changes
         }
 
         setLoading(!hydratedFromCache);
@@ -1785,22 +1731,15 @@ export const OwnerDashboardScreen: React.FC = () => {
           <View style={{ flex: 1, minWidth: 0 }}>
             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, minWidth: 0 }}>
               <Text style={styles.headerBrandTitle} numberOfLines={1} ellipsizeMode="tail">
-<<<<<<< Updated upstream
                 {profile.brandName}
-=======
-                {tr('Owner Admin Panel')}
->>>>>>> Stashed changes
               </Text>
               <View style={[styles.ownerBadge, { backgroundColor: theme.accent }]}>
                 <Text style={styles.ownerBadgeText}>{tr('Owner')}</Text>
               </View>
             </View>
-<<<<<<< Updated upstream
             <Text style={styles.headerSubtitle} numberOfLines={1}>
               {tr('Multi-Branch Central')}
             </Text>
-=======
->>>>>>> Stashed changes
           </View>
         </View>
 
@@ -1818,7 +1757,6 @@ export const OwnerDashboardScreen: React.FC = () => {
           <Feather name="arrow-left" size={13} color="#FEF3C7" />
           <Text style={styles.returnPosText}>
             {activeTab !== 'overview' ? tr('Overview') : tr('Return to POS')}
-<<<<<<< Updated upstream
           </Text>
         </TouchableOpacity>
       </View>
@@ -1848,8 +1786,6 @@ export const OwnerDashboardScreen: React.FC = () => {
           />
           <Text style={[styles.syncBtnText, { color: theme.textSecondary }]}>
             {isRefreshing ? tr('Syncing...') : tr('Live Sync')}
-=======
->>>>>>> Stashed changes
           </Text>
         </TouchableOpacity>
       </View>

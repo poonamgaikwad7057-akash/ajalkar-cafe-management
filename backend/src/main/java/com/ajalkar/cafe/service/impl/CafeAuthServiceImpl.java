@@ -78,7 +78,6 @@ public class CafeAuthServiceImpl implements CafeAuthService {
             throw new IllegalArgumentException("Invalid username or password");
         }
 
-<<<<<<< Updated upstream
         if ("PLATFORM".equalsIgnoreCase(user.getUserScope()) && superAdminAuthService != null) {
             var saReq = new com.ajalkar.cafe.platform.dto.SuperAdminAuthDto.LoginRequest(
                     rawIdentifier, request.getPassword(), request.getTotpCode());
@@ -109,8 +108,10 @@ public class CafeAuthServiceImpl implements CafeAuthService {
 
         if (user.getBusinessId() != null) {
             businessRepository.findById(user.getBusinessId()).ifPresent(biz -> {
-                if ("SUSPENDED".equalsIgnoreCase(biz.getStatus()) || "ARCHIVED".equalsIgnoreCase(biz.getStatus())) {
-                    throw new IllegalArgumentException("Business account '" + biz.getBusinessName() + "' is " + biz.getStatus().toLowerCase() + ". Please contact platform support.");
+                if ("INACTIVE".equalsIgnoreCase(biz.getStatus())
+                        || "SUSPENDED".equalsIgnoreCase(biz.getStatus())
+                        || "ARCHIVED".equalsIgnoreCase(biz.getStatus())) {
+                    throw new IllegalArgumentException("Business account '" + biz.getBusinessName() + "' is " + biz.getStatus().toLowerCase() + ". Login is not permitted.");
                 }
             });
         }
@@ -118,10 +119,6 @@ public class CafeAuthServiceImpl implements CafeAuthService {
         String roleUpper = user.getRole() != null ? user.getRole().toUpperCase().trim() : "";
         boolean isCentralOwner = "ADMIN".equals(roleUpper) || "OWNER".equals(roleUpper) || "ADMIN_OWNER".equals(roleUpper)
                 || "BUSINESS_OWNER".equals(roleUpper) || "SUPER_ADMIN".equals(roleUpper);
-=======
-        String roleUpper = user.getRole() != null ? user.getRole().toUpperCase().trim() : "";
-        boolean isCentralOwner = "ADMIN".equals(roleUpper) || "OWNER".equals(roleUpper) || "ADMIN_OWNER".equals(roleUpper) || "SUPER_ADMIN".equals(roleUpper);
->>>>>>> Stashed changes
         if (user.getBranchId() != null && !isCentralOwner) {
             branchRepository.findById(user.getBranchId()).ifPresent(branch -> {
                 if ("INACTIVE".equalsIgnoreCase(branch.getStatus()) || "SUSPENDED".equalsIgnoreCase(branch.getStatus())) {
@@ -159,6 +156,10 @@ public class CafeAuthServiceImpl implements CafeAuthService {
             log.info("Migrating legacy password for user '{}' to BCrypt hash", user.getUsername());
             user.setPassword(passwordEncoder.encode(rawPassword));
             user = userRepository.save(user);
+        }
+
+        if (platformProvisioningService != null) {
+            platformProvisioningService.ensureTrialOnLogin(user);
         }
 
         return buildAuthResponse(user);
@@ -242,18 +243,6 @@ public class CafeAuthServiceImpl implements CafeAuthService {
                 || "OWNER".equalsIgnoreCase(assignedRole)
                 || "ADMIN".equalsIgnoreCase(assignedRole);
 
-<<<<<<< Updated upstream
-=======
-        com.ajalkar.cafe.entity.CafeBusiness savedBusiness = businessRepository.save(
-                com.ajalkar.cafe.entity.CafeBusiness.builder()
-                        .businessName(businessName)
-                        .businessType(isMultiBranch ? "MULTIPLE" : "SINGLE")
-                        .status("ACTIVE")
-                        .build()
-        );
-        Long newBusinessId = savedBusiness.getId();
-
->>>>>>> Stashed changes
         String rawAddress = request.getAddress() != null && !request.getAddress().isBlank()
                 ? request.getAddress().trim()
                 : "";
@@ -263,7 +252,6 @@ public class CafeAuthServiceImpl implements CafeAuthService {
         String rawState = request.getState() != null && !request.getState().isBlank()
                 ? request.getState().trim()
                 : "Maharashtra";
-<<<<<<< Updated upstream
         String cleanPhone = request.getPhone() != null && !request.getPhone().isBlank()
                 ? request.getPhone().trim()
                 : "9876543210";
@@ -283,8 +271,6 @@ public class CafeAuthServiceImpl implements CafeAuthService {
                         .build()
         );
         Long newBusinessId = savedBusiness.getId();
-=======
->>>>>>> Stashed changes
 
         // Provision initial fresh HQ branch for this new business under newBusinessId
         com.ajalkar.cafe.entity.CafeBranch initialBranch = com.ajalkar.cafe.entity.CafeBranch.builder()
@@ -294,19 +280,11 @@ public class CafeAuthServiceImpl implements CafeAuthService {
                 .address(rawAddress)
                 .city(rawCity)
                 .state(rawState)
-<<<<<<< Updated upstream
                 .phone(cleanPhone)
                 .managerName(rawOwnerName != null ? rawOwnerName : "General Manager")
                 .status("ACTIVE")
                 .adminUsername(username)
                 .adminPassword(null)
-=======
-                .phone(request.getPhone() != null && !request.getPhone().isBlank() ? request.getPhone().trim() : "9876543210")
-                .managerName(rawOwnerName != null ? rawOwnerName : "General Manager")
-                .status("ACTIVE")
-                .adminUsername(username)
-                .adminPassword(rawPassword.trim())
->>>>>>> Stashed changes
                 .build();
         com.ajalkar.cafe.entity.CafeBranch savedBranch = branchRepository.save(initialBranch);
 
@@ -340,7 +318,6 @@ public class CafeAuthServiceImpl implements CafeAuthService {
         newSetting.setCurrency("INR (₹)");
         if (newSetting.getGstNumber() == null || newSetting.getGstNumber().isBlank()) {
             newSetting.setGstNumber("27ABCDE1234F1Z5");
-<<<<<<< Updated upstream
         }
         settingRepository.save(newSetting);
 
@@ -366,8 +343,6 @@ public class CafeAuthServiceImpl implements CafeAuthService {
                             "email", rawEmail
                     ))
                     .build());
-=======
->>>>>>> Stashed changes
         }
         settingRepository.save(newSetting);
 

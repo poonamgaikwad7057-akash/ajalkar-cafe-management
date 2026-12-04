@@ -151,38 +151,17 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const refreshBranches = async (): Promise<CafeBranch[]> => {
     const bizId = user?.businessId || 1;
     const tenantKey = `@cafe_branches_biz_${bizId}`;
-<<<<<<< Updated upstream
     try {
       const list = await branchService.getBranches(bizId);
       if (Array.isArray(list) && list.length > 0) {
         setBranches(list);
         await AsyncStorage.setItem(tenantKey, JSON.stringify(list));
         await AsyncStorage.removeItem('ajalkar_cafe_branches').catch(() => {});
-=======
-    let cachedList: CafeBranch[] = [];
-    try {
-      const raw = await AsyncStorage.getItem(tenantKey);
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          cachedList = parsed;
-          setBranches(parsed);
-        }
-      }
-    } catch {}
-    try {
-      const list = await branchService.getBranches(bizId);
-      if (Array.isArray(list) && list.length > 0) {
-        setBranches(list);
-        AsyncStorage.setItem(tenantKey, JSON.stringify(list)).catch(() => {});
-        AsyncStorage.removeItem('ajalkar_cafe_branches').catch(() => {});
->>>>>>> Stashed changes
         return list;
       }
     } catch (e) {
       console.warn('Failed to fetch branches from backend:', e);
     }
-<<<<<<< Updated upstream
     try {
       const raw = await AsyncStorage.getItem(tenantKey);
       if (raw) {
@@ -194,9 +173,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
     } catch {}
     return [];
-=======
-    return cachedList;
->>>>>>> Stashed changes
   };
 
   const switchBranch = async (id: number | null) => {
@@ -233,7 +209,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       const savedBranchId = storageMap['@cafe_selected_branch_id'];
       const hasLoggedOut = storageMap['ajalkar_logged_out'];
 
-<<<<<<< Updated upstream
       if (storedToken && storedUser && isTokenValid(storedToken)) {
         const parsed = JSON.parse(storedUser);
         setToken(storedToken);
@@ -252,9 +227,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
       // Check if user has explicitly logged out
       const hasLoggedOut = await AsyncStorage.getItem('ajalkar_logged_out');
-=======
-      // Respect explicit logout immediately
->>>>>>> Stashed changes
       if (hasLoggedOut === 'true') {
         setUser(null);
         setToken(null);
@@ -288,7 +260,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         } catch {
           // Corrupt cached user JSON falls through to default admin bootstrap
         }
-<<<<<<< Updated upstream
       } catch {
         // Backend not available during startup; fallback to local admin preview
         const defaultAdmin: AuthUser = {
@@ -301,8 +272,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setUser(defaultAdmin);
         setCachedToken('dev_admin_offline_token');
         setToken('dev_admin_offline_token');
-=======
->>>>>>> Stashed changes
       }
 
       // First launch without cached session: render default admin immediately and auto-login in background

@@ -16,13 +16,9 @@ export type SettingsTab =
   | 'receipt'
   | 'printer'
   | 'tables'
-<<<<<<< Updated upstream
   | 'language'
   | 'account'
   | 'plans';
-=======
-  | 'language';
->>>>>>> Stashed changes
 
 export interface IndianState {
   name: string;
@@ -98,10 +94,7 @@ export const getCategorizedTabItems = (t: any, tr?: (text: string) => string): S
     items: [
       { id: 'printer', label: t.tabPrinter || 'Hardware & Thermal Printer', icon: React.createElement(Printer, { size: 15 }) },
       { id: 'tables', label: t.tabTables || 'Tables & Floor Layout', icon: React.createElement(Grid, { size: 15 }) },
-<<<<<<< Updated upstream
       { id: 'account', label: t.tabAccount || 'Security & Data Reset', icon: React.createElement(Shield, { size: 15 }) },
-=======
->>>>>>> Stashed changes
     ],
   },
 ];

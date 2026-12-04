@@ -355,13 +355,8 @@ export const LivePOS: React.FC = () => {
       'BRANCH_UPDATED',
     ],
     (event) => {
-<<<<<<< Updated upstream
       // If event applies to this branch or is global (branchId null/undefined)
       if (!event.branchId || Number(event.branchId) === Number(effectiveBranchId)) {
-=======
-      // If event applies to this branch or is global (branchId null/undefined) or viewing all branches
-      if (!event.branchId || !effectiveBranchId || Number(event.branchId) === Number(effectiveBranchId)) {
->>>>>>> Stashed changes
         load(event.eventType === 'SETTINGS_UPDATED');
         if (event.eventType === 'BRANCH_STATUS_CHANGED') {
           showToast('warning', `Branch status updated: ${event.message || 'Status modified by Admin'}`);
@@ -439,10 +434,7 @@ export const LivePOS: React.FC = () => {
   const handleSelectTable = (newTableId: number | '') => {
     setTableId(newTableId);
     setCart([]);
-<<<<<<< Updated upstream
     setLastKot(null);
-=======
->>>>>>> Stashed changes
     setNotes('');
     setCustomerName('');
     setCustomerPhone('');
@@ -464,10 +456,7 @@ export const LivePOS: React.FC = () => {
     if (prevTableIdRef.current !== tableId) {
       prevTableIdRef.current = tableId;
       setCart([]);
-<<<<<<< Updated upstream
       setLastKot(null);
-=======
->>>>>>> Stashed changes
       setNotes('');
       setCustomerName('');
       setCustomerPhone('');
@@ -919,12 +908,6 @@ export const LivePOS: React.FC = () => {
       setCart([]);
       setNotes('');
 
-<<<<<<< Updated upstream
-=======
-      // Always directly auto-dispatch thermal KOT print to connected printer
-      handlePrintKotThermal(res.kot);
-
->>>>>>> Stashed changes
       // Immediately update local orders list so UI renders instantly
       setOrders((prev) => {
         const orderWithBranch = { ...res.order, branchId: (res.order as any).branchId || effectiveBranchId || 1 };
@@ -1159,51 +1142,10 @@ export const LivePOS: React.FC = () => {
       setIsSettleModalOpen(false);
       setSettleBill(null);
 
-<<<<<<< Updated upstream
       // Do NOT open receipt preview modal or trigger auto-print/PDF after settlement
       setSettledBill(res.bill);
       setSettledPayment(res.payment);
       setIsReceiptModalOpen(false);
-=======
-      // Do NOT open receipt preview modal after settlement
-      setSettledBill(res.bill);
-      setSettledPayment(res.payment);
-      setIsReceiptModalOpen(false);
-
-      // Directly auto-print bill to connected printer (Bluetooth or hardware thermal printer)
-      const triggerAutoDirectPrint = async (bill: CafeBill, payment: any) => {
-        if (!bill?.id) return;
-        // 1. Try Bluetooth Thermal Printer if connected
-        if (bluetoothPrinterService.isSupported() && bluetoothPrinterService.isConnected()) {
-          try {
-            const btPrinter = await printBillViaBluetooth(bill, payment, settings);
-            showToast('success', `Bill #${bill.billNumber} printed via Bluetooth (${btPrinter})!`);
-            return;
-          } catch (btErr) {
-            console.warn('Bluetooth auto-print failed:', btErr);
-          }
-        }
-        // 2. Hardware thermal printer spooler via backend
-        try {
-          const paperWidth = (settings?.paperWidth as any) || (settings?.receiptPrinter?.includes('58mm') ? '58mm' : '80mm');
-          const copies = settings?.receiptCopies === '2' ? 2 : 1;
-          const printRes = await printBillHardware(bill.id, {
-            printerName: settings?.receiptPrinter,
-            paperWidth,
-            copies,
-            cutPaper: settings?.cutPaper ?? true,
-            openCashDrawer: payment?.paymentMethod === 'CASH' && (settings?.openCashDrawer ?? false),
-          });
-          if (printRes?.success) {
-            showToast('success', `Bill #${bill.billNumber} sent to printer (${printRes.printerUsed || 'thermal printer'})!`);
-          }
-        } catch (hwErr) {
-          console.warn('Hardware auto-print error:', hwErr);
-        }
-      };
-
-      triggerAutoDirectPrint(res.bill, res.payment);
->>>>>>> Stashed changes
 
       // Clear active cart & refresh
       setCart([]);

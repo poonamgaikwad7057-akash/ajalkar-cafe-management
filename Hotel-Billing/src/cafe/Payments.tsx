@@ -36,12 +36,6 @@ import {
   Share2,
   UtensilsCrossed,
   Maximize2,
-<<<<<<< Updated upstream
-=======
-  Copy,
-  MessageCircle,
-  Phone,
->>>>>>> Stashed changes
 } from 'lucide-react';
 import { translateDbText } from './dbTranslate';
 import {
@@ -490,51 +484,10 @@ export const Payments: React.FC = () => {
       // 3. Invalidate in-flight dedupe cache so fresh data is fetched
       cafeService.clearCache();
 
-<<<<<<< Updated upstream
       // Do NOT open receipt preview modal or trigger auto-print/PDF after settlement
       setActiveReceiptBill(res.bill);
       setActiveReceiptPayment(res.payment);
       setIsReceiptModalOpen(false);
-=======
-      // Do NOT open receipt preview modal after settlement
-      setActiveReceiptBill(res.bill);
-      setActiveReceiptPayment(res.payment);
-      setIsReceiptModalOpen(false);
-
-      // Directly auto-print bill to connected printer (Bluetooth or hardware thermal printer)
-      const triggerAutoDirectPrint = async (bill: CafeBill, payment: any) => {
-        if (!bill?.id) return;
-        // 1. Try Bluetooth Thermal Printer if connected
-        if (bluetoothPrinterService.isSupported() && bluetoothPrinterService.isConnected()) {
-          try {
-            const btPrinter = await printBillViaBluetooth(bill, payment, settings);
-            showToast('success', `Bill #${bill.billNumber} printed via Bluetooth (${btPrinter})!`);
-            return;
-          } catch (btErr) {
-            console.warn('Bluetooth auto-print failed:', btErr);
-          }
-        }
-        // 2. Hardware thermal printer spooler via backend
-        try {
-          const paperWidth = (settings?.paperWidth as any) || (settings?.receiptPrinter?.includes('58mm') ? '58mm' : '80mm');
-          const copies = settings?.receiptCopies ? parseInt(settings.receiptCopies.replace(/\D/g, '')) || 1 : 1;
-          const printRes = await printBillHardware(bill.id, {
-            printerName: settings?.receiptPrinter,
-            paperWidth,
-            copies,
-            cutPaper: settings?.cutPaper ?? true,
-            openCashDrawer: selectedMethod === 'CASH' && (settings?.openCashDrawer ?? false),
-          });
-          if (printRes?.success) {
-            showToast('success', `Bill #${bill.billNumber} sent to printer (${printRes.printerUsed || 'thermal printer'})!`);
-          }
-        } catch (hwErr) {
-          console.warn('Payments auto-print error:', hwErr);
-        }
-      };
-
-      triggerAutoDirectPrint(res.bill, res.payment);
->>>>>>> Stashed changes
 
       // Dispatch global event so LivePOS and Kitchen KOT immediately clear this settled order
       window.dispatchEvent(new Event('cafe_data_updated'));

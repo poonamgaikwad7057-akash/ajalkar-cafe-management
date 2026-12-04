@@ -43,7 +43,6 @@ public final class SecurityUtils {
         if (principal == null) return false;
         String role = principal.getRole() != null ? principal.getRole().toUpperCase().trim() : "";
         return "SUPER_ADMIN".equals(role) || "ROLE_SUPER_ADMIN".equals(role);
-<<<<<<< Updated upstream
     }
 
     public static boolean isPlatformUser() {
@@ -74,8 +73,6 @@ public final class SecurityUtils {
             }
         }
         throw new AccessDeniedException("Insufficient platform privileges for this operation.");
-=======
->>>>>>> Stashed changes
     }
 
     /**

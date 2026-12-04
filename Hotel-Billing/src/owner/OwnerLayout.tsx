@@ -13,6 +13,8 @@ import {
   Coffee,
   Menu,
   X,
+  Activity,
+  Sparkles,
 } from 'lucide-react';
 import { useCafeLanguage } from '../cafe/useCafeLanguage';
 import { CafeLanguageSelector } from '../cafe/components/CafeLanguageSelector';
@@ -30,12 +32,9 @@ export const OwnerLayout: React.FC = () => {
 
   // Mobile sidebar drawer state
   const [isMobileOpen, setIsMobileOpen] = useState(false);
-<<<<<<< Updated upstream
   const { isConnected } = useRealTimeConnectionStatus();
   const [, setEntitlementTick] = useState(0);
   const [subscriptionAlert, setSubscriptionAlert] = useState<string | null>(null);
-=======
->>>>>>> Stashed changes
 
   // Load profile and theme from storage or fallbacks
   const [profile, setProfile] = useState<{
@@ -322,7 +321,25 @@ export const OwnerLayout: React.FC = () => {
                   <span>{tr('Reports & Analytics')}</span>
                 </NavLink>
 
-                {/* 4. Settings & Theme */}
+                {/* 4. Subscription & Plans */}
+                <NavLink
+                  to="/owner/plans"
+                  className={({ isActive }) => `owner-nav-item ${isActive ? 'active' : ''}`}
+                  style={({ isActive }) =>
+                    isActive
+                      ? {
+                          backgroundColor: '#27272A',
+                          color: '#FFFFFF',
+                          borderLeft: `3px solid ${accentColor}`,
+                        }
+                      : {}
+                  }
+                >
+                  <Sparkles size={17} style={{ color: location.pathname.includes('/plans') ? accentColor : '#94A3B8' }} />
+                  <span>{tr('Subscription & Plans')}</span>
+                </NavLink>
+
+                {/* 5. Settings & Theme */}
                 <NavLink
                   to="/owner/settings"
                   className={({ isActive }) => `owner-nav-item ${isActive ? 'active' : ''}`}
@@ -448,6 +465,8 @@ export const OwnerLayout: React.FC = () => {
                   ? tr('Branch Outlet Management')
                   : location.pathname.includes('/reports')
                   ? tr('Reports & Analytics')
+                  : location.pathname.includes('/plans')
+                  ? tr('Subscription & Plans')
                   : location.pathname.includes('/settings')
                   ? tr('Theme & Profile Settings')
                   : tr('Dashboard Overview')}
@@ -478,7 +497,6 @@ export const OwnerLayout: React.FC = () => {
                   >
                     <span style={{ color: trial.isExpiringSoon ? '#DC2626' : '#D97706' }}>⚡</span>
                     <span>
-<<<<<<< Updated upstream
                       {trial.subscriptionStatus === 'ACTIVE'
                         ? trial.formattedStatus
                         : language === 'mr'
@@ -486,17 +504,10 @@ export const OwnerLayout: React.FC = () => {
                         : language === 'hi'
                         ? `२८ दिन फ्री ट्रायल • ${trial.daysRemaining} दिन शेष`
                         : trial.formattedStatus}
-=======
-                      {language === 'mr'
-                        ? `२८ दिवस मोफत चाचणी • ${trial.daysRemaining} दिवस शिल्लक`
-                        : language === 'hi'
-                        ? `२८ दिन फ्री ट्रायल • ${trial.daysRemaining} दिन शेष`
-                        : `28 Days Free Trial • ${trial.daysRemaining} Days Left`}
->>>>>>> Stashed changes
                     </span>
                     <button
                       type="button"
-                      onClick={() => navigate(activeIndustryCode === 'CAFE' ? '/cafe/plans' : activeIndustryCode === 'MESS' ? '/mess/plans-pricing' : '/hotel/plans')}
+                      onClick={() => navigate('/owner/plans')}
                       style={{
                         background: trial.isExpiringSoon ? '#DC2626' : '#D97706',
                         color: '#FFFFFF',
@@ -524,7 +535,7 @@ export const OwnerLayout: React.FC = () => {
                 type="button"
                 onClick={() => {
                   setSubscriptionAlert(null);
-                  navigate(activeIndustryCode === 'CAFE' ? '/cafe/plans' : activeIndustryCode === 'MESS' ? '/mess/plans-pricing' : '/hotel/plans');
+                  navigate('/owner/plans');
                 }}
                 style={{ background: '#DC2626', color: '#FFFFFF', border: 'none', padding: '6px 14px', borderRadius: '7px', fontSize: '0.8rem', fontWeight: 700, cursor: 'pointer' }}
               >

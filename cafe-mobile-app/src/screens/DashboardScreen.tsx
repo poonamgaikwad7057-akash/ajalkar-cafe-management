@@ -179,10 +179,6 @@ export const DashboardScreen: React.FC = () => {
         settingsService.getSettings(businessId).catch(() => null),
         dashboardService.getMetrics(businessId).catch(() => null),
       ]);
-<<<<<<< Updated upstream
-=======
-      hasLoadedLiveRef.current = true;
->>>>>>> Stashed changes
       setTables(Array.isArray(tData) ? tData : []);
       setOrders(oData);
       setKots(kData);
@@ -233,11 +229,7 @@ export const DashboardScreen: React.FC = () => {
     loadData();
     const interval = setInterval(() => {
       loadData();
-<<<<<<< Updated upstream
     }, 4000);
-=======
-    }, 15000);
->>>>>>> Stashed changes
     return () => clearInterval(interval);
   }, [loadData]);
 
@@ -904,11 +896,7 @@ export const DashboardScreen: React.FC = () => {
                     {todayOrdersCount}
                   </Text>
                   <View style={styles.metricFooter}>
-<<<<<<< Updated upstream
                     <Text style={styles.metricUnit} numberOfLines={1}>{tr('total')}</Text>
-=======
-                    <Text style={styles.metricUnit} numberOfLines={1} />
->>>>>>> Stashed changes
                     <View style={[styles.metricIconCircle, { backgroundColor: 'rgba(193, 133, 83, 0.22)' }]}>
                       <Feather name="shopping-bag" size={13} color="#E5A672" />
                     </View>
@@ -924,11 +912,7 @@ export const DashboardScreen: React.FC = () => {
                     ₹{averageBillValue.toLocaleString('en-IN')}
                   </Text>
                   <View style={styles.metricFooter}>
-<<<<<<< Updated upstream
                     <Text style={styles.metricUnit} numberOfLines={1}>{tr('/ ticket')}</Text>
-=======
-                    <Text style={styles.metricUnit} numberOfLines={1} />
->>>>>>> Stashed changes
                     <View style={[styles.metricIconCircle, { backgroundColor: 'rgba(193, 133, 83, 0.22)' }]}>
                       <Feather name="credit-card" size={13} color="#F3C298" />
                     </View>

@@ -15,11 +15,15 @@ import { BusinessDetailPage } from '../pages/superadmin/businesses/BusinessDetai
 import { BranchesPage } from '../pages/superadmin/branches/BranchesPage';
 import { SubscriptionPlansPage } from '../pages/superadmin/subscriptions/SubscriptionPlansPage';
 import { SubscriptionsPage } from '../pages/superadmin/subscriptions/SubscriptionsPage';
+import { FreeTrialManagementPage } from '../pages/superadmin/subscriptions/FreeTrialManagementPage';
 import { PaymentsPage } from '../pages/superadmin/payments/PaymentsPage';
 import { UsersRolesPage } from '../pages/superadmin/users/UsersRolesPage';
 import { DashboardPage } from '../pages/superadmin/dashboard/DashboardPage';
 import { BranchSalesPage } from '../pages/superadmin/analytics/BranchSalesPage';
+import { ProfitAnalysisPage } from '../pages/superadmin/payments/ProfitAnalysisPage';
 import { ReportsAnalyticsPage } from '../pages/superadmin/analytics/ReportsAnalyticsPage';
+import { NotificationsPage } from '../pages/superadmin/operations/NotificationsPage';
+import { SystemBackupPage } from '../pages/superadmin/operations/SystemBackupPage';
 import { SupportPage } from '../pages/superadmin/operations/SupportPage';
 import { PlatformSettingsPage } from '../pages/superadmin/operations/PlatformSettingsPage';
 
@@ -107,11 +111,15 @@ export const AppRoutes: React.FC = () => {
         <Route path="branches" element={<BranchesPage />} />
         <Route path="subscriptions" element={<SubscriptionsPage />} />
         <Route path="plans" element={<SubscriptionPlansPage />} />
+        <Route path="trials" element={<FreeTrialManagementPage />} />
         <Route path="payments" element={<PaymentsPage />} />
+        <Route path="profit-analysis" element={<ProfitAnalysisPage />} />
         <Route path="users" element={<UsersRolesPage />} />
         <Route path="branch-sales" element={<BranchSalesPage />} />
         <Route path="reports" element={<ReportsAnalyticsPage />} />
         <Route path="support" element={<SupportPage />} />
+        <Route path="notifications" element={<NotificationsPage />} />
+        <Route path="backup" element={<SystemBackupPage />} />
         <Route path="settings" element={<PlatformSettingsPage />} />
       </Route>
 
@@ -150,147 +158,13 @@ export const AppRoutes: React.FC = () => {
         <Route path="/owner/profit-analysis" element={<Navigate to="/owner/reports" replace />} />
         <Route path="/owner/reports" element={<OwnerReportsModule />} />
         <Route path="/owner/billing-performance" element={<Navigate to="/owner/reports" replace />} />
+        <Route path="/owner/plans" element={<PricingPlansModule />} />
         <Route path="/owner/settings" element={<OwnerSettingsModule />} />
       </Route>
 
       {/* Application Operational Protected Layout */}
       <Route element={<MainLayout />}>
 
-<<<<<<< Updated upstream
-=======
-        {/* ================= HOTEL STRICT 10 OPERATIONAL MODULES ================= */}
-        {/* 1. Hotel Dashboard */}
-        <Route
-          path="/hotel/dashboard"
-          element={
-            <IndustryGuard requiredIndustry="HOTEL">
-              <HotelDashboard />
-            </IndustryGuard>
-          }
-        />
-        {/* 2. KOT Management */}
-        <Route
-          path="/hotel/kot"
-          element={
-            <IndustryGuard requiredIndustry="HOTEL">
-              <KitchenKOT />
-            </IndustryGuard>
-          }
-        />
-        {/* 4. Tables Management */}
-        <Route
-          path="/hotel/Tables"
-          element={
-            <IndustryGuard requiredIndustry="HOTEL">
-              <Tables />
-            </IndustryGuard>
-          }
-        />
-        {/* 10. GST Reports */}
-        <Route
-          path="/hotel/gst-reports"
-          element={
-            <IndustryGuard requiredIndustry="HOTEL">
-              <CafeGstReportsSection />
-            </IndustryGuard>
-          }
-        />
-        {/* Hotel Settings */}
-        <Route
-          path="/hotel/settings"
-          element={
-            <SharedModuleGuard>
-              <CafeSettings />
-            </SharedModuleGuard>
-          }
-        />
-        <Route path="/hotel/Settings" element={<Navigate to="/hotel/settings" replace />} />
-
-        {/* Existing hotel operational subroutes preserved for compatibility */}
-        <Route
-          path="/hotel/bookings"
-          element={
-            <IndustryGuard requiredIndustry="HOTEL">
-              <BookingManagement />
-            </IndustryGuard>
-          }
-        />
-        <Route
-          path="/hotel/guests"
-          element={
-            <IndustryGuard requiredIndustry="HOTEL">
-              <GuestDirectory />
-            </IndustryGuard>
-          }
-        />
-        <Route
-          path="/hotel/plans"
-          element={
-            <IndustryGuard requiredIndustry="HOTEL">
-              <PricingPlansModule />
-            </IndustryGuard>
-          }
-        />
-        <Route
-          path="/purchase/purchasedashboard"
-          element={
-            <IndustryGuard requiredIndustry="HOTEL">
-              <PurchaseDashboard />
-            </IndustryGuard>
-          }
-        />
-
-        {/* ================= MESS MODULE (Strictly Isolated) ================= */}
-        <Route
-          path="/mess/dashboard"
-          element={
-            <IndustryGuard requiredIndustry="MESS">
-              <MessDashboard />
-            </IndustryGuard>
-          }
-        />
-        <Route
-          path="/mess/plans"
-          element={
-            <IndustryGuard requiredIndustry="MESS">
-              <MealPlans />
-            </IndustryGuard>
-          }
-        />
-        <Route
-          path="/mess/attendance"
-          element={
-            <IndustryGuard requiredIndustry="MESS">
-              <DailyAttendance />
-            </IndustryGuard>
-          }
-        />
-        <Route
-          path="/mess/tiffin"
-          element={
-            <IndustryGuard requiredIndustry="MESS">
-              <TiffinDispatch />
-            </IndustryGuard>
-          }
-        />
-        <Route
-          path="/mess/menu"
-          element={
-            <IndustryGuard requiredIndustry="MESS">
-              <WeeklyMenu />
-            </IndustryGuard>
-          }
-        />
-        <Route
-          path="/mess/plans-pricing"
-          element={
-            <IndustryGuard requiredIndustry="MESS">
-              <PricingPlansModule />
-            </IndustryGuard>
-          }
-        />
-
->>>>>>> Stashed changes
         {/* ================= CAFE MODULE ================= */}
         <Route
           path="/cafe/dashboard"
@@ -458,11 +332,7 @@ export const AppRoutes: React.FC = () => {
         <Route path="/cafe" element={<Navigate to="/cafe/dashboard" replace />} />
       </Route>
 
-<<<<<<< Updated upstream
       {/* Default landing page: Business Registration Setup (Get Started Step 1) */}
-=======
-      {/* Default landing page: Choose Your Business (Get Started Step 1) */}
->>>>>>> Stashed changes
       <Route index element={<Navigate to="/get-started?step=1" replace />} />
       <Route path="/" element={<Navigate to="/get-started?step=1" replace />} />
       <Route path="*" element={<Navigate to="/get-started?step=1" replace />} />

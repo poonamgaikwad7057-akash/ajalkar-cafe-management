@@ -40,10 +40,7 @@ import {
   Hash,
   User,
   Mail,
-<<<<<<< Updated upstream
   Send,
-=======
->>>>>>> Stashed changes
 } from 'lucide-react';
 import { api } from '../services/api';
 import { cafeService } from '../services/cafeService';
@@ -411,11 +408,7 @@ export const CafeReports: React.FC<CafeReportsProps> = ({
           amount: Number(e.amount) || 0,
           paymentMethod: (e.paymentMode as any) || 'Cash',
           paidTo: e.vendor,
-<<<<<<< Updated upstream
           notes: e.notes,
-=======
-          description: e.notes || undefined,
->>>>>>> Stashed changes
           createdAt: e.expenseDate,
         }));
         setExpenses(mapped);
@@ -1167,11 +1160,7 @@ export const CafeReports: React.FC<CafeReportsProps> = ({
           vendor: formExpensePaidTo.trim() || undefined,
           paymentMode: formExpensePaymentMethod,
           amount: Math.round(amt),
-<<<<<<< Updated upstream
           notes: formExpenseNotes.trim() || formExpenseDescription.trim() || undefined,
-=======
-          notes: formExpenseDescription.trim() || undefined,
->>>>>>> Stashed changes
         },
         businessId
       ).then((res) => {
@@ -1345,7 +1334,6 @@ export const CafeReports: React.FC<CafeReportsProps> = ({
     handleDownloadPDF();
   };
 
-<<<<<<< Updated upstream
   const [backupEmailSending, setBackupEmailSending] = useState(false);
 
   const handleTriggerDailyBackupEmail = async () => {
@@ -1413,8 +1401,6 @@ export const CafeReports: React.FC<CafeReportsProps> = ({
     }
   };
 
-=======
->>>>>>> Stashed changes
   return (
     <div className="cafe-dashboard-container reports-screen-dashboard" style={styles.pageContainer}>
       <style>{`
@@ -1499,7 +1485,6 @@ export const CafeReports: React.FC<CafeReportsProps> = ({
         <div className="no-print">
           <CafePageHeader
             title={dict.reports.title}
-<<<<<<< Updated upstream
             badge={
               <div style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
                 <span
@@ -1550,8 +1535,6 @@ export const CafeReports: React.FC<CafeReportsProps> = ({
               </div>
             }
             subtitle={dict.reports.subtitle}
-=======
->>>>>>> Stashed changes
             actions={
                 <div style={styles.headerActions}>
                   <div style={styles.dateFilterWrapper}>

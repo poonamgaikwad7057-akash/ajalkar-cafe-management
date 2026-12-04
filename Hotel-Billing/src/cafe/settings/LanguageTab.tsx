@@ -1,10 +1,7 @@
 import React, { useState } from 'react';
 import { CafeLanguage } from '../cafeSettingsI18n';
 import {
-<<<<<<< Updated upstream
   Sparkles,
-=======
->>>>>>> Stashed changes
   Send,
 } from 'lucide-react';
 import { translateDbText } from '../dbTranslate';

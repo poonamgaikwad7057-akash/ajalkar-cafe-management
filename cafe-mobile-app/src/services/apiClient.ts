@@ -70,11 +70,7 @@ export const isTokenValid = (token: string | null | undefined): boolean => {
 
 const apiClient = axios.create({
   baseURL: API_BASE_URL,
-<<<<<<< Updated upstream
   timeout: 12000,
-=======
-  timeout: 4500,
->>>>>>> Stashed changes
   headers: {
     'Content-Type': 'application/json',
     Accept: 'application/json',

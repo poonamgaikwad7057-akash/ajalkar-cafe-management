@@ -259,12 +259,9 @@ export const PaymentsTab: React.FC<PaymentsTabProps> = ({
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px' }}>
         <div>
           <h3 className="settings-panel-title">{t.tabPayments || 'Payment Methods'}</h3>
-<<<<<<< Updated upstream
           <p className="settings-panel-subtitle">
             Configure official payment options accepted in POS billing (Cash, UPI, and Card).
           </p>
-=======
->>>>>>> Stashed changes
         </div>
 
         {hasMissingDefaults && (

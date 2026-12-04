@@ -7,10 +7,7 @@ import { useCafeLanguage, setStoredCafeLanguage } from './useCafeLanguage';
 import { useToast } from '../context/ToastContext';
 import { useTenant } from '../hooks/useTenant';
 import { useAuth } from '../context/AuthContext';
-<<<<<<< Updated upstream
 import { isOwnerUser, isSingleUserUser, isBranchUser } from '../routes/OwnerGuard';
-=======
->>>>>>> Stashed changes
 import './CafeSettings.css';
 
 // Modular Settings Subcomponents
@@ -31,15 +28,12 @@ export const CafeSettings: React.FC = () => {
   const businessId = useTenant();
   const { user, selectedBranchId } = useAuth();
   const effectiveBranchId = selectedBranchId != null ? Number(selectedBranchId) : (user?.branchId != null ? Number(user.branchId) : 1);
-<<<<<<< Updated upstream
   const isOwner = isOwnerUser(user);
   const isSingle = isSingleUserUser(user);
   const isBranch = isBranchUser(user);
   // Single users and Central Admin / Owner can upgrade plans and manage bank details.
   // Branch accounts and outlet staff are strictly forbidden.
   const canAccessPlansAndBank = !isBranch;
-=======
->>>>>>> Stashed changes
   const { showToast } = useToast();
 
   const [activeTab, setActiveTab] = useState<SettingsTab>('business');
@@ -49,11 +43,8 @@ export const CafeSettings: React.FC = () => {
   const [loading, setLoading] = useState<boolean>(true);
   const [isSaving, setIsSaving] = useState<boolean>(false);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
-<<<<<<< Updated upstream
   const [showNavDropdown, setShowNavDropdown] = useState<boolean>(false);
   const navDropdownRef = useRef<HTMLDivElement>(null);
-=======
->>>>>>> Stashed changes
   const lastLocalSaveAtRef = useRef<number>(0);
 
   // Modals
@@ -64,7 +55,6 @@ export const CafeSettings: React.FC = () => {
   const { language: currentLang, changeLanguage, tr } = useCafeLanguage();
 
   const t = cafeSettingsI18n[currentLang] || cafeSettingsI18n.English;
-<<<<<<< Updated upstream
   const categorizedTabs = useMemo(() => {
     const all = getCategorizedTabItems(t, tr);
     if (canAccessPlansAndBank) return all;
@@ -73,9 +63,6 @@ export const CafeSettings: React.FC = () => {
       items: group.items.filter((item) => item.id !== 'plans'),
     }));
   }, [t, tr, canAccessPlansAndBank]);
-=======
-  const categorizedTabs = useMemo(() => getCategorizedTabItems(t, tr), [t, tr]);
->>>>>>> Stashed changes
 
   const settingsTabs = useMemo(
     () => categorizedTabs.flatMap((group) => group.items),
@@ -403,7 +390,6 @@ export const CafeSettings: React.FC = () => {
 
         {/* Global Save / Discard Actions */}
         <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-<<<<<<< Updated upstream
           {/* Navigation Popup Menu Button */}
           <div style={{ position: 'relative', zIndex: 60 }} ref={navDropdownRef}>
             <button
@@ -497,8 +483,6 @@ export const CafeSettings: React.FC = () => {
             </button>
           )}
 
-=======
->>>>>>> Stashed changes
           {isDirty && (
             <button
               type="button"
@@ -559,13 +543,8 @@ export const CafeSettings: React.FC = () => {
               onChange={handleFormChange}
               t={t}
               fieldErrors={fieldErrors}
-<<<<<<< Updated upstream
               onSave={handleSave}
               isSaving={isSaving}
-=======
-              onOpenPasswordModal={() => setIsPasswordModalOpen(true)}
-              showToast={showToast}
->>>>>>> Stashed changes
             />
           )}
 
@@ -615,15 +594,12 @@ export const CafeSettings: React.FC = () => {
             />
           )}
 
-<<<<<<< Updated upstream
           {activeTab === 'plans' && canAccessPlansAndBank && (
             <div style={{ padding: '4px' }}>
               <PricingPlansModule />
             </div>
           )}
 
-=======
->>>>>>> Stashed changes
           {activeTab === 'language' && (
             <LanguageTab
               currentLang={currentLang}

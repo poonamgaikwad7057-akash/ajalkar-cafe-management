@@ -360,11 +360,7 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
           amount: Number(e.amount) || 0,
           paymentMethod: (e.paymentMode as any) || 'Cash',
           paidTo: e.vendor,
-<<<<<<< Updated upstream
           notes: e.notes,
-=======
-          description: e.notes || undefined,
->>>>>>> Stashed changes
           createdAt: e.expenseDate,
         }));
         setExpenses(mapped);
@@ -441,10 +437,6 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
       'BRANCH_UPDATED',
     ],
     () => {
-<<<<<<< Updated upstream
-=======
-      setGstRefreshSignal((prev) => prev + 1);
->>>>>>> Stashed changes
       loadData();
     },
     [loadData]
@@ -519,7 +511,6 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
       if (!dateStr) return false;
       if (dateFilter === 'Today') {
         return isTodaySafe(dateStr);
-<<<<<<< Updated upstream
       }
       return isDateInRangeSafe(dateStr, filterRange.start, filterRange.end);
     },
@@ -532,8 +523,6 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
       if (branchId && branchId !== 'ALL') {
         const oBranch = (o as any).branchId != null ? Number((o as any).branchId) : 1;
         if (oBranch !== Number(branchId)) return false;
-=======
->>>>>>> Stashed changes
       }
       return isDateInRangeSafe(dateStr, filterRange.start, filterRange.end);
     },
@@ -862,12 +851,7 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
         let takeaway = 0;
 
         nonCancelledOrders.forEach((o) => {
-<<<<<<< Updated upstream
           const d = parseSafeDate(o.createdAt) || new Date();
-=======
-          const ts = paidTimestampByOrderId.get(Number(o.id)) || (['COMPLETED', 'PAID'].includes(o.status) ? (o.updatedAt || o.createdAt) : o.createdAt);
-          const d = parseSafeDate(ts) || new Date();
->>>>>>> Stashed changes
           const h = d.getHours();
           if (h >= slot.startH && h < slot.endH) {
             const amt = Number(o.totalAmount) || 0;
@@ -910,12 +894,7 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
         let takeaway = 0;
 
         nonCancelledOrders.forEach((o) => {
-<<<<<<< Updated upstream
           const oDate = parseSafeDate(o.createdAt) || new Date();
-=======
-          const ts = paidTimestampByOrderId.get(Number(o.id)) || (['COMPLETED', 'PAID'].includes(o.status) ? (o.updatedAt || o.createdAt) : o.createdAt);
-          const oDate = parseSafeDate(ts) || new Date();
->>>>>>> Stashed changes
           if (oDate.toDateString() === targetDate.toDateString()) {
             const amt = Number(o.totalAmount) || 0;
             if (o.orderType === 'TAKEAWAY') takeaway += amt;
@@ -1121,11 +1100,7 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
             vendor: formExpensePaidTo.trim() || undefined,
             paymentMode: formExpensePaymentMethod,
             amount: Math.round(amt),
-<<<<<<< Updated upstream
             notes: formExpenseNotes.trim() || formExpenseDescription.trim() || undefined,
-=======
-            notes: formExpenseDescription.trim() || undefined,
->>>>>>> Stashed changes
           },
           businessId
         );

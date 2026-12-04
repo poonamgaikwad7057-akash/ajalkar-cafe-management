@@ -1,34 +1,18 @@
 import React, { useRef, useState } from 'react';
 import { CafeSettingsConfig } from '../../types';
 import { INDIAN_STATES } from './constants';
-<<<<<<< Updated upstream
 import { Upload, X, Building, Phone, Mail, Globe, MapPin, AlertCircle } from 'lucide-react';
 import { BankDetailsSection } from './BankDetailsSection';
 import { useAuth } from '../../context/AuthContext';
 import { isOwnerUser, isSingleUserUser, isBranchUser } from '../../routes/OwnerGuard';
-=======
-import { Upload, X, Building, Phone, Mail, Globe, MapPin, AlertCircle, Download, KeyRound, FileText, FileSpreadsheet, Send } from 'lucide-react';
-import { api } from '../../services/api';
-import { useAuth } from '../../context/AuthContext';
-import {
-  compileCafeOperationsBackupData,
-  exportCafeOperationsBackupCsv,
-  exportCafeOperationsBackupPdf,
-} from '../../utils/cafeOperationsBackup';
->>>>>>> Stashed changes
 
 interface BusinessTabProps {
   form: CafeSettingsConfig;
   onChange: (updates: Partial<CafeSettingsConfig>) => void;
   t: any;
   fieldErrors?: Record<string, string>;
-<<<<<<< Updated upstream
   onSave?: (customForm?: CafeSettingsConfig) => Promise<void> | void;
   isSaving?: boolean;
-=======
-  onOpenPasswordModal?: () => void;
-  showToast?: (type: 'success' | 'error' | 'info', msg: string) => void;
->>>>>>> Stashed changes
 }
 
 export const BusinessTab: React.FC<BusinessTabProps> = ({
@@ -36,17 +20,10 @@ export const BusinessTab: React.FC<BusinessTabProps> = ({
   onChange,
   t,
   fieldErrors = {},
-<<<<<<< Updated upstream
   onSave,
   isSaving = false,
 }) => {
   const { user } = useAuth();
-=======
-  onOpenPasswordModal,
-  showToast,
-}) => {
-  const { user, business, selectedBranchId } = useAuth();
->>>>>>> Stashed changes
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [exportingBackupFormat, setExportingBackupFormat] = useState<'pdf' | 'csv' | null>(null);
   const [backupEmailSending, setBackupEmailSending] = useState(false);
@@ -398,7 +375,6 @@ export const BusinessTab: React.FC<BusinessTabProps> = ({
         </div>
       </div>
 
-<<<<<<< Updated upstream
       {/* Bank Details Section - Available for Single User & Central Admin / Owner */}
       {canManageBank && (
         <BankDetailsSection
@@ -410,108 +386,6 @@ export const BusinessTab: React.FC<BusinessTabProps> = ({
           isMultiUserNonAdmin={isMultiUserNonAdmin}
         />
       )}
-=======
-      {/* Terminal Password */}
-      <div
-        style={{
-          padding: '20px',
-          borderRadius: '12px',
-          border: '1px solid var(--apple-border, #EEDFCF)',
-          background: '#FFFFFF',
-          display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          flexWrap: 'wrap',
-          gap: '12px',
-        }}
-      >
-        <div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontWeight: 700, fontSize: '0.94rem', color: '#1E293B' }}>
-            <KeyRound size={18} color="#C18553" />
-            <span>Terminal Manager PIN & Password</span>
-          </div>
-          <div style={{ fontSize: '0.76rem', color: '#64748B', marginTop: '3px' }}>
-            Protects critical actions like deleting active orders, applying custom bill discounts, and voiding receipts.
-          </div>
-        </div>
-
-        <button
-          type="button"
-          onClick={onOpenPasswordModal}
-          className="btn btn-secondary btn-sm"
-          style={{ fontWeight: 700 }}
-        >
-          Change Password
-        </button>
-      </div>
-
-      {/* System Backup Export */}
-      <div
-        style={{
-          padding: '20px',
-          borderRadius: '12px',
-          border: '1px solid var(--apple-border, #EEDFCF)',
-          background: '#FFFFFF',
-          display: 'flex',
-          justifyContent: 'space-between',
-          alignItems: 'center',
-          flexWrap: 'wrap',
-          gap: '12px',
-        }}
-      >
-        <div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontWeight: 700, fontSize: '0.94rem', color: '#1E293B' }}>
-            <Download size={18} color="#059669" />
-            <span>Auto Backup & Operations Export</span>
-          </div>
-          <div style={{ fontSize: '0.76rem', color: '#64748B', marginTop: '3px' }}>
-            Download a complete operations backup in PDF or CSV format (invoices, orders, payments, expenses, tables, menu, and GST reports).
-          </div>
-        </div>
-
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-          <button
-            type="button"
-            onClick={() => handleExportBackup('csv')}
-            disabled={exportingBackupFormat !== null}
-            className="btn btn-secondary btn-sm"
-            style={{ fontWeight: 700, display: 'flex', alignItems: 'center', gap: '6px' }}
-          >
-            <FileSpreadsheet size={14} />
-            <span>{exportingBackupFormat === 'csv' ? 'Exporting...' : 'Export CSV'}</span>
-          </button>
-          <button
-            type="button"
-            onClick={() => handleExportBackup('pdf')}
-            disabled={exportingBackupFormat !== null}
-            className="btn btn-primary btn-sm"
-            style={{ fontWeight: 700, display: 'flex', alignItems: 'center', gap: '6px' }}
-          >
-            <FileText size={14} />
-            <span>{exportingBackupFormat === 'pdf' ? 'Generating...' : 'Export PDF'}</span>
-          </button>
-          <button
-            type="button"
-            onClick={handleTriggerDailyBackupEmail}
-            disabled={backupEmailSending}
-            className="btn btn-sm"
-            style={{
-              fontWeight: 700,
-              display: 'flex',
-              alignItems: 'center',
-              gap: '6px',
-              backgroundColor: '#F0FDF4',
-              color: '#15803D',
-              border: '1px solid #BBF7D0',
-            }}
-            title="Email PDF & XLSX backup to registered users"
-          >
-            <Send size={14} color="#16A34A" />
-            <span>{backupEmailSending ? 'Dispatching Emails...' : 'Send Daily Backup Email Now'}</span>
-          </button>
-        </div>
-      </div>
->>>>>>> Stashed changes
     </div>
   );
 };

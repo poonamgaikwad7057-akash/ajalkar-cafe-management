@@ -944,7 +944,6 @@ export const cafeService = {
         });
         const data = unwrapData<CafeMenuItem[]>(res);
         if (Array.isArray(data)) {
-<<<<<<< Updated upstream
           // Normalize categories and preserve any locally-created items so user NEVER loses their added items
           const existingLocalCreated = (state.menuItems || []).filter(
             (local) => ((local as any).businessId != null ? Number((local as any).businessId) === _businessId : _businessId === 1) &&
@@ -952,10 +951,6 @@ export const cafeService = {
           );
           const combined = [...data, ...existingLocalCreated];
           const sanitized = combined.map((item) => {
-=======
-          // Backend response is the single source of truth (syncs creates, updates, and deletes across devices)
-          const sanitized = data.map((item) => {
->>>>>>> Stashed changes
             let cat = item.categoryName || 'Coffee';
             const catLower = cat.toLowerCase().trim();
             if (catLower === 'hot coffee' || catLower === 'cold coffee') cat = 'Coffee';
