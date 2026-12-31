@@ -21,6 +21,7 @@ public class SubscriptionEntitlementInterceptor implements HandlerInterceptor {
 
     private final EntitlementService entitlementService;
     private final ProductRepository productRepository;
+    private final com.ajalkar.cafe.platform.repository.ProductModuleRepository productModuleRepository;
 
     @Override
     public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) {
@@ -40,9 +41,11 @@ public class SubscriptionEntitlementInterceptor implements HandlerInterceptor {
             return true;
         }
         // Only enforce when platform catalog is initialized in DB (preserves isolated H2 unit tests)
-        if (productRepository.findByCode("CAFE").isEmpty()) {
+        var cafeProductOpt = productRepository.findByCode("CAFE");
+        if (cafeProductOpt.isEmpty()) {
             return true;
         }
+        var cafeProduct = cafeProductOpt.get();
 
         Long businessId = SecurityUtils.validateAndGetBusinessId(null);
         Long branchId = parseLongParam(request.getParameter("branchId"));
@@ -60,9 +63,12 @@ public class SubscriptionEntitlementInterceptor implements HandlerInterceptor {
             throw new AccessDeniedException(ent.getBlockReason());
         }
 
-        // Only enforce module-level permissions if explicit module rules restrict it
+        // Only enforce module-level permissions if this module code is defined in product_modules
         String moduleCode = resolveModuleCode(uri);
-        if (moduleCode != null && ent.getModulePermissions() != null && !ent.getModulePermissions().isEmpty()) {
+        if (moduleCode != null
+                && ent.getModulePermissions() != null
+                && !ent.getModulePermissions().isEmpty()
+                && productModuleRepository.findByProductIdAndModuleCode(cafeProduct.getId(), moduleCode).isPresent()) {
             List<String> perms = ent.getModulePermissions().get(moduleCode);
             if (perms == null || perms.isEmpty()) {
                 throw new AccessDeniedException("Module '" + moduleCode + "' is disabled for your plan or branch.");

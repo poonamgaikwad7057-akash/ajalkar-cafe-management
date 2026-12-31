@@ -25,6 +25,7 @@ import {
 } from '../config/api';
 import { toast } from '../services/cafeToastService';
 import { isValidIpOrHost } from '../utils/validation';
+import { LegalPolicyModal, LegalDocKey } from '../components/LegalPolicyModal';
 
 export type IndustryCode = 'CAFE' | 'HOTEL' | 'MESS';
 
@@ -142,6 +143,10 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onNavigateToGetStarted
   const [password, setPassword] = useState('admin');
   const [showPassword, setShowPassword] = useState(false);
   const [rememberMe, setRememberMe] = useState(true);
+  const [acceptedPolicies, setAcceptedPolicies] = useState(true);
+  const [totpCode, setTotpCode] = useState('');
+  const [requiresTwoFactor, setRequiresTwoFactor] = useState(false);
+  const [maskedEmail2fa, setMaskedEmail2fa] = useState('');
   const [loading, setLoading] = useState(false);
   const [identifierTouched, setIdentifierTouched] = useState(false);
   const [passwordTouched, setPasswordTouched] = useState(false);
@@ -157,6 +162,8 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onNavigateToGetStarted
   const [showForgotModal, setShowForgotModal] = useState(false);
   const [forgotEmail, setForgotEmail] = useState('');
   const [forgotSent, setForgotSent] = useState(false);
+  const [legalModalVisible, setLegalModalVisible] = useState(false);
+  const [legalModalDoc, setLegalModalDoc] = useState<LegalDocKey>('privacy-policy');
 
   const identifierInputRef = useRef<any>(null);
   const passwordInputRef = useRef<any>(null);
@@ -232,11 +239,25 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onNavigateToGetStarted
       toast.warning('Please correct the highlighted fields');
       return;
     }
+    if (!acceptedPolicies) {
+      toast.warning('Please agree to the Privacy Policy and Terms of Use.');
+      return;
+    }
 
     setLoading(true);
     try {
-      const success = await login(identifier.trim(), password);
-      if (success) {
+      const res = await login(
+        identifier.trim(),
+        password,
+        requiresTwoFactor ? totpCode.trim() : undefined
+      );
+      if (typeof res === 'object' && res?.requiresTwoFactor) {
+        setRequiresTwoFactor(true);
+        setMaskedEmail2fa(res.maskedEmail || 'your registered email');
+        toast.info(`Verification code sent to ${res.maskedEmail || 'your registered email'}`);
+        return;
+      }
+      if (res === true) {
         if (rememberMe) {
           await AsyncStorage.setItem('ajalkar_remember_identifier', identifier.trim());
         } else {
@@ -560,16 +581,114 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onNavigateToGetStarted
                 <Text style={styles.checkboxText}>{tr('Remember login on this computer', language)}</Text>
               </TouchableOpacity>
 
+              {/* Privacy Policy & Terms of Use Consent */}
+              <View style={[styles.checkboxRow, { alignItems: 'center', marginTop: 2, marginBottom: 14 }]}>
+                <TouchableOpacity
+                  onPress={() => setAcceptedPolicies(!acceptedPolicies)}
+                  activeOpacity={0.8}
+                  hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+                >
+                  <View
+                    style={[
+                      styles.checkboxBox,
+                      acceptedPolicies && { backgroundColor: '#8F431A', borderColor: '#8F431A' },
+                    ]}
+                  >
+                    {acceptedPolicies && <Feather name="check" size={13} color="#FFFFFF" />}
+                  </View>
+                </TouchableOpacity>
+                <Text style={[styles.checkboxText, { flex: 1, flexWrap: 'wrap', color: '#4A3427' }]}>
+                  <Text onPress={() => setAcceptedPolicies(!acceptedPolicies)}>I agree to the </Text>
+                  <Text
+                    onPress={() => {
+                      setLegalModalDoc('privacy-policy');
+                      setLegalModalVisible(true);
+                    }}
+                    style={{ color: '#8F431A', fontWeight: '700', textDecorationLine: 'underline' }}
+                  >
+                    Privacy Policy
+                  </Text>
+                  <Text onPress={() => setAcceptedPolicies(!acceptedPolicies)}> and </Text>
+                  <Text
+                    onPress={() => {
+                      setLegalModalDoc('terms-and-conditions');
+                      setLegalModalVisible(true);
+                    }}
+                    style={{ color: '#8F431A', fontWeight: '700', textDecorationLine: 'underline' }}
+                  >
+                    Terms of Use
+                  </Text>
+                </Text>
+              </View>
+
+              {/* 2-Step Verification Email OTP Code */}
+              {requiresTwoFactor && (
+                <View
+                  style={{
+                    marginBottom: 14,
+                    padding: 12,
+                    borderRadius: 10,
+                    backgroundColor: '#FAF0E4',
+                    borderWidth: 1,
+                    borderColor: '#C18553',
+                  }}
+                >
+                  <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
+                    <Text style={{ fontSize: 12, fontWeight: '800', color: '#332218' }}>
+                      Email 2-Step Verification Code
+                    </Text>
+                    <TouchableOpacity
+                      onPress={async () => {
+                        try {
+                          const r = await login(identifier.trim(), password, undefined);
+                          if (typeof r === 'object' && r?.maskedEmail) setMaskedEmail2fa(r.maskedEmail);
+                          toast.saved(`Verification code resent to ${maskedEmail2fa}`);
+                        } catch (err: any) {
+                          toast.error(err?.message || 'Could not resend code');
+                        }
+                      }}
+                    >
+                      <Text style={{ fontSize: 11.5, fontWeight: '700', color: '#8F431A', textDecorationLine: 'underline' }}>
+                        Resend OTP
+                      </Text>
+                    </TouchableOpacity>
+                  </View>
+                  <Text style={{ fontSize: 11.5, color: '#5E4234', marginBottom: 8 }}>
+                    Enter the 6-digit code sent to {maskedEmail2fa || 'your registered email'}.
+                  </Text>
+                  <TextInput
+                    value={totpCode}
+                    onChangeText={(txt) => setTotpCode(txt.replace(/\D/g, ''))}
+                    maxLength={6}
+                    keyboardType="number-pad"
+                    placeholder="000000"
+                    placeholderTextColor="#9E8575"
+                    style={{
+                      backgroundColor: '#FFFFFF',
+                      borderWidth: 1,
+                      borderColor: '#8F431A',
+                      borderRadius: 8,
+                      paddingHorizontal: 12,
+                      paddingVertical: 10,
+                      fontSize: 16,
+                      fontWeight: '700',
+                      letterSpacing: 4,
+                      color: '#332218',
+                    }}
+                  />
+                </View>
+              )}
+
               {/* Submit Button */}
               <TouchableOpacity
                 style={[
                   styles.submitBtn,
                   { backgroundColor: activeCfg.buttonColor },
-                  (loading || !!validateIdentifier(identifier) || !password) && {
+                  (loading || !!validateIdentifier(identifier) || !password || !acceptedPolicies) && {
                     opacity: 0.65,
                   },
                 ]}
-                disabled={loading || !!validateIdentifier(identifier) || !password}
+                disabled={loading || !!validateIdentifier(identifier) || !password || !acceptedPolicies}
                 onPress={handleLogin}
                 activeOpacity={0.85}
               >
@@ -761,6 +880,12 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onNavigateToGetStarted
           </View>
         </View>
       </Modal>
+
+      <LegalPolicyModal
+        visible={legalModalVisible}
+        initialDoc={legalModalDoc}
+        onClose={() => setLegalModalVisible(false)}
+      />
     </View>
   );
 };

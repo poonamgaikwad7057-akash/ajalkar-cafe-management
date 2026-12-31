@@ -32,6 +32,7 @@ import { CafeHeader } from '../components/CafeHeader';
 import { MobileGstReportsSection } from '../components/MobileGstReportsSection';
 import { COLORS, FONT_SIZES, RADIUS, SHADOWS, SPACING } from '../theme/cafeTheme';
 import { Feather } from '@expo/vector-icons';
+import { RupeeAwareIcon, CafeIconName } from '../components/RupeeAwareIcon';
 import { useNavigation, useFocusEffect } from '@react-navigation/native';
 import { GsapScreenWrapper, GsapPressable } from '../components/GsapScreenWrapper';
 import { parseSafeDate, getLocalDateKey, isTodaySafe, isDateInRangeSafe, formatSafeTime, formatSafeDateTime } from '../utils/dateUtils';
@@ -152,9 +153,9 @@ export const generateNextExpenseId = (list: CafeExpense[]): string => {
 type MainTab = 'OVERVIEW' | 'EXPENSES' | 'CHANNELS' | 'PAYMENTS' | 'ITEMS' | 'GST';
 type DateFilter = 'Today' | 'Yesterday' | 'Last 7 Days' | 'This Month' | 'Custom Range';
 
-const REPORT_SECTIONS: { key: MainTab; label: string; icon: keyof typeof Feather.glyphMap; subtitle: string }[] = [
+const REPORT_SECTIONS: { key: MainTab; label: string; icon: CafeIconName; subtitle: string }[] = [
   { key: 'OVERVIEW', label: 'Overview', icon: 'bar-chart-2', subtitle: 'KPIs, Hourly Trends & Summary' },
-  { key: 'EXPENSES', label: 'Expenses', icon: 'dollar-sign', subtitle: 'Daily & Monthly Expense History' },
+  { key: 'EXPENSES', label: 'Expenses', icon: 'currency-rupee', subtitle: 'Daily & Monthly Expense History' },
   { key: 'CHANNELS', label: 'Channels', icon: 'trending-up', subtitle: 'Dine-In, Takeaway' },
   { key: 'PAYMENTS', label: 'Payments', icon: 'credit-card', subtitle: 'Cash, UPI, Card' },
   { key: 'ITEMS', label: 'Menu Items', icon: 'coffee', subtitle: 'Best Sellers & Performance' },
@@ -192,7 +193,7 @@ interface PaymentSummary {
   count: number;
   percentage: number;
   color: string;
-  icon: keyof typeof Feather.glyphMap;
+  icon: CafeIconName;
 }
 
 export const getCategoryIcon = (cat: string): keyof typeof Feather.glyphMap => {
@@ -517,18 +518,6 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
     [dateFilter, filterRange]
   );
 
-  // Filtered Data based on Date Range and Branch
-  const filteredOrders = useMemo(() => {
-    return orders.filter((o) => {
-      if (branchId && branchId !== 'ALL') {
-        const oBranch = (o as any).branchId != null ? Number((o as any).branchId) : 1;
-        if (oBranch !== Number(branchId)) return false;
-      }
-      return isDateInRangeSafe(dateStr, filterRange.start, filterRange.end);
-    },
-    [dateFilter, filterRange]
-  );
-
   const filteredBills = useMemo(() => {
     return bills.filter((b) => {
       if (branchId && branchId !== 'ALL') {
@@ -741,9 +730,9 @@ export const ReportsScreen: React.FC<ReportsScreenProps> = ({
 
   // Payment Breakdown (UPI, Cash, Card)
   const paymentBreakdown = useMemo(() => {
-    const map: Record<string, { amount: number; count: number; color: string; label: string; icon: keyof typeof Feather.glyphMap }> = {
+    const map: Record<string, { amount: number; count: number; color: string; label: string; icon: CafeIconName }> = {
       UPI: { amount: 0, count: 0, color: '#7C3AED', label: 'UPI / QR Scan', icon: 'smartphone' },
-      CASH: { amount: 0, count: 0, color: '#16A34A', label: 'Cash Tender', icon: 'dollar-sign' },
+      CASH: { amount: 0, count: 0, color: '#16A34A', label: 'Cash Tender', icon: 'currency-rupee' },
       CARD: { amount: 0, count: 0, color: '#2563EB', label: 'Credit / Debit Card', icon: 'credit-card' },
     };
 
@@ -2361,7 +2350,7 @@ Good Food, Better Mood • Bistro POS Pro`;
                     <View key={m.method} style={[styles.paymentMethodCard, SHADOWS.card]}>
                       <View style={styles.pmHeaderRow}>
                         <View style={[styles.pmIconBox, { backgroundColor: `${m.color}15` }]}>
-                          <Feather name={m.icon} size={18} color={m.color} />
+                          <RupeeAwareIcon name={m.icon} size={18} color={m.color} />
                         </View>
                         <View style={styles.pmPctBadge}>
                           <Text style={[styles.pmPctText, { color: m.color }]}>{m.percentage}%</Text>
@@ -2659,7 +2648,7 @@ Good Food, Better Mood • Bistro POS Pro`;
                         isSelected && { backgroundColor: COLORS.primary },
                       ]}
                     >
-                      <Feather
+                      <RupeeAwareIcon
                         name={sec.icon}
                         size={13}
                         color={isSelected ? '#FFFFFF' : COLORS.textSecondary}
@@ -3337,9 +3326,9 @@ Good Food, Better Mood • Bistro POS Pro`;
             <ScrollView showsVerticalScrollIndicator={false}>
               {['ALL', ...EXPENSE_PAYMENT_METHODS].map((pm) => {
                 const isSelected = expensePaymentFilter === pm;
-                const pmIcon =
+                const pmIcon: CafeIconName =
                   pm === 'Cash'
-                    ? 'dollar-sign'
+                    ? 'currency-rupee'
                     : pm === 'UPI'
                     ? 'smartphone'
                     : 'credit-card';
@@ -3362,8 +3351,8 @@ Good Food, Better Mood • Bistro POS Pro`;
                           isSelected && { backgroundColor: COLORS.primary },
                         ]}
                       >
-                        <Feather
-                          name={pmIcon as any}
+                        <RupeeAwareIcon
+                          name={pmIcon}
                           size={13}
                           color={isSelected ? '#FFFFFF' : COLORS.textSecondary}
                         />

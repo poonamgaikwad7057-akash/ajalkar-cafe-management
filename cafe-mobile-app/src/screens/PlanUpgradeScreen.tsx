@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect, useCallback } from 'react';
 import {
   View,
   Text,
@@ -18,6 +18,8 @@ import { useNavigation } from '@react-navigation/native';
 import { useCafeLanguage } from '../utils/useCafeLanguage';
 import { useAuth } from '../context/AuthContext';
 import { COLORS, SHADOWS } from '../theme/cafeTheme';
+import apiClient from '../services/apiClient';
+import { LegalPolicyModal, LegalDocKey } from '../components/LegalPolicyModal';
 
 export type PlatformOption = 'mobile' | 'desktop' | 'both';
 export type PlanTypeOption = 'software' | 'printer';
@@ -29,11 +31,32 @@ export const PlanUpgradeScreen: React.FC = () => {
   const { user, isOwner, isSingleUser, isBranchUser, selectedBranchId, branches } = useAuth();
   const hqBranchId = branches?.[0]?.id;
   const effectiveBranchId = selectedBranchId != null ? Number(selectedBranchId) : user?.branchId != null ? Number(user.branchId) : (hqBranchId ?? 1);
+  const businessId = (user as any)?.businessId || 1;
   const isMainBranchAdmin = isOwner && (selectedBranchId == null || !user?.branchId || effectiveBranchId === Number(user?.branchId) || effectiveBranchId === Number(hqBranchId) || effectiveBranchId === 1);
   const canAccessPlans = !isBranchUser && (isSingleUser || isMainBranchAdmin);
 
+  const [mySub, setMySub] = useState<any>(null);
+  const [submitting, setSubmitting] = useState<boolean>(false);
+
+  const fetchMySubscription = useCallback(async () => {
+    try {
+      const res: any = await apiClient.get(`/payments/my-subscription?businessId=${businessId}&branchId=${effectiveBranchId}`);
+      if (res?.data) {
+        setMySub(res.data);
+      }
+    } catch {
+      // keep fallback display
+    }
+  }, [businessId, effectiveBranchId]);
+
+  useEffect(() => {
+    void fetchMySubscription();
+  }, [fetchMySubscription]);
+
   // Wizard Step: 1 = Select Plan, 2 = Pay for Your Plan, 3 = Submit Verification, 4 = Success
   const [currentStep, setCurrentStep] = useState<1 | 2 | 3 | 4>(1);
+  const [legalModalVisible, setLegalModalVisible] = useState<boolean>(false);
+  const [legalModalDoc, setLegalModalDoc] = useState<LegalDocKey>('subscription-policy');
 
   // Selections
   const [selectedPlatform, setSelectedPlatform] = useState<PlatformOption>('both');
@@ -193,12 +216,33 @@ export const PlanUpgradeScreen: React.FC = () => {
   const canSubmitVerification = isValidUtr && isScreenshotUploaded;
   const completedRequirementsCount = (isValidUtr ? 1 : 0) + (isScreenshotUploaded ? 1 : 0);
 
-  const handleSubmitVerification = () => {
-    if (!canSubmitVerification) {
-      Alert.alert('Incomplete Verification', 'Please provide a valid UTR number and attach payment screenshot.');
+  const handleSubmitVerification = async () => {
+    if (!canSubmitVerification || submitting) {
+      if (!canSubmitVerification) {
+        Alert.alert('Incomplete Verification', 'Please provide a valid UTR number and attach payment screenshot.');
+      }
       return;
     }
-    setCurrentStep(4);
+    try {
+      setSubmitting(true);
+      const durationMonths = selectedDuration === '1year' ? 12 : selectedDuration === '3years' ? 36 : 120;
+      await apiClient.post('/payments/manual-submit', {
+        businessId,
+        branchId: effectiveBranchId,
+        durationMonths,
+        planType: selectedPlanType,
+        amount: totalAmount,
+        utrNumber: utrNumber.trim(),
+        screenshotName: screenshotName || 'upi_payment_slip.jpg',
+        notes: selectedPlanTitle,
+      });
+      await fetchMySubscription();
+      setCurrentStep(4);
+    } catch (err: any) {
+      Alert.alert('Submission Failed', err?.response?.data?.message || err?.message || 'Could not submit payment verification.');
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   if (!canAccessPlans) {
@@ -312,11 +356,11 @@ export const PlanUpgradeScreen: React.FC = () => {
                   <View style={styles.accountCardTopRow}>
                     <Text style={styles.accountCardTag}>ACCOUNT & LICENSE</Text>
                     <View style={styles.proBadge}>
-                      <Text style={styles.proBadgeText}>PRO PLAN</Text>
+                      <Text style={styles.proBadgeText}>{mySub?.planType || 'PRO'} PLAN</Text>
                     </View>
                   </View>
                   <Text style={styles.shopName} numberOfLines={1}>
-                    {user?.fullName || 'Ajalkar Cafe & Bistro'}
+                    {user?.fullName || 'Your Cafe Business'}
                   </Text>
                 </View>
               </View>
@@ -324,15 +368,21 @@ export const PlanUpgradeScreen: React.FC = () => {
               <View style={styles.licenseMetricsGrid}>
                 <View style={styles.licenseMetric}>
                   <Text style={styles.metricLabel}>Status</Text>
-                  <Text style={[styles.metricVal, { color: '#218653' }]}>Active (Pro)</Text>
+                  <Text style={[styles.metricVal, { color: mySub?.status === 'PENDING' ? '#D97706' : mySub?.status === 'EXPIRED' ? '#DC2626' : '#218653' }]}>
+                    {mySub?.status || 'Active'}
+                  </Text>
                 </View>
                 <View style={styles.licenseMetric}>
                   <Text style={styles.metricLabel}>Current Plan</Text>
-                  <Text style={styles.metricVal}>AjalkarBill Pro</Text>
+                  <Text style={styles.metricVal}>{mySub?.planName || 'AjalkarBill Pro'}</Text>
                 </View>
                 <View style={styles.licenseMetric}>
                   <Text style={styles.metricLabel}>Validity</Text>
-                  <Text style={[styles.metricVal, { color: '#C18553' }]}>158 Days Left</Text>
+                  <Text style={[styles.metricVal, { color: '#C18553' }]}>
+                    {mySub?.expiresAtUtc
+                      ? `${Math.max(0, Math.ceil((new Date(mySub.expiresAtUtc).getTime() - Date.now()) / 86400000))} Days Left`
+                      : 'Active'}
+                  </Text>
                 </View>
               </View>
 
@@ -767,6 +817,57 @@ export const PlanUpgradeScreen: React.FC = () => {
                 <TouchableOpacity onPress={handleWhatsAppSupport} activeOpacity={0.7} style={{ marginTop: 6 }}>
                   <Text style={styles.customLink}>Contact Personalized Guide →</Text>
                 </TouchableOpacity>
+              </View>
+            </View>
+
+            {/* Subscription Terms & App Store Compliance Disclosure */}
+            <View
+              style={{
+                marginTop: 14,
+                padding: 14,
+                borderRadius: 12,
+                backgroundColor: '#FFFFFF',
+                borderWidth: 1,
+                borderColor: '#EEDFCF',
+              }}
+            >
+              <Text style={{ fontSize: 13, fontWeight: '800', color: '#332218', marginBottom: 6 }}>
+                Subscription Terms, GST & Store Compliance
+              </Text>
+              <Text style={{ fontSize: 11.5, lineHeight: 17, color: '#7B6252' }}>
+                • Selected Plan: {selectedPlanTitle} — Base ₹{basePrice.toLocaleString('en-IN')} + 18% GST (₹{gstAmount.toLocaleString('en-IN')}) = Total ₹{totalAmount.toLocaleString('en-IN')}.{'\n'}
+                • Trial & Validity: New accounts include a 28-Day Free Trial; paid validity is {projectedValidity}.{'\n'}
+                • Renewal & Cancellation: Renewals are user-initiated before/after expiry; non-renewal stops further charges with no lock-in fees.{'\n'}
+                • Store Payments Notice: Subscriptions billed via website use Razorpay; store-distributed mobile digital subscriptions follow Google Play Billing / Apple In-App Purchase policies where applicable.
+              </Text>
+              <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 12, marginTop: 10 }}>
+                {(
+                  [
+                    ['subscription-policy', 'Subscription Policy'],
+                    ['refund-policy', 'Refund Policy'],
+                    ['cancellation-policy', 'Cancellation Policy'],
+                    ['terms-and-conditions', 'Terms & Conditions'],
+                  ] as Array<[LegalDocKey, string]>
+                ).map(([docKey, label]) => (
+                  <TouchableOpacity
+                    key={docKey}
+                    onPress={() => {
+                      setLegalModalDoc(docKey);
+                      setLegalModalVisible(true);
+                    }}
+                  >
+                    <Text
+                      style={{
+                        fontSize: 11.5,
+                        fontWeight: '700',
+                        color: '#C18553',
+                        textDecorationLine: 'underline',
+                      }}
+                    >
+                      {label}
+                    </Text>
+                  </TouchableOpacity>
+                ))}
               </View>
             </View>
           </View>
@@ -1292,6 +1393,15 @@ export const PlanUpgradeScreen: React.FC = () => {
           </View>
         )}
       </ScrollView>
+
+      <LegalPolicyModal
+        visible={legalModalVisible}
+        initialDoc={legalModalDoc}
+        onClose={() => setLegalModalVisible(false)}
+        isAuthenticated
+        userEmail={(user as any)?.email || user?.username || ''}
+        userRole={user?.role || ''}
+      />
     </View>
   );
 };

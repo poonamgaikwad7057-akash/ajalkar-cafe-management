@@ -1,7 +1,9 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
+import { useLocation } from 'react-router-dom';
 import { MessageSquare, Plus, RefreshCw, Send } from 'lucide-react';
 import { superAdminApi } from '../../../services/superAdminApi';
 import { useSuperAdminLiveSync } from '../../../services/superAdminSync';
+import { useToast } from '../../../context/ToastContext';
 import {
   SaModal,
   SaPagination,
@@ -13,15 +15,18 @@ import {
 } from '../components/SuperAdminUI';
 
 export const SupportPage: React.FC = () => {
+  const { showToast } = useToast();
+  const location = useLocation();
+  const routeState = (location.state as { focusTicketNumber?: string; businessId?: number } | null) || null;
+  const handledFocusRef = useRef<string | null>(null);
   const [tickets, setTickets] = useState<any[]>([]);
   const [statusFilter, setStatusFilter] = useState('');
   const [priorityFilter, setPriorityFilter] = useState('');
-  const [search, setSearch] = useState('');
+  const [search, setSearch] = useState(() => routeState?.focusTicketNumber || '');
   const [page, setPage] = useState(0);
   const [totalPages, setTotalPages] = useState(1);
   const [totalElements, setTotalElements] = useState(0);
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState('');
 
   const [selectedTicket, setSelectedTicket] = useState<any | null>(null);
   const [replyText, setReplyText] = useState('');
@@ -41,7 +46,6 @@ export const SupportPage: React.FC = () => {
 
   const fetchTickets = async (targetPage = page, silent = false) => {
     if (!silent) setLoading(true);
-    setError('');
     try {
       const params: any = { page: targetPage, size: 15 };
       if (search.trim()) params.search = search.trim();
@@ -54,11 +58,27 @@ export const SupportPage: React.FC = () => {
       setTotalElements(pg?.totalElements ?? 0);
       setPage(pg?.number ?? targetPage);
     } catch (err: any) {
-      if (!silent) setError(err?.response?.data?.message || 'Failed to load support tickets');
+      if (!silent) showToast('error', err?.response?.data?.message || 'Failed to load support tickets');
     } finally {
       if (!silent) setLoading(false);
     }
   };
+
+  useEffect(() => {
+    if (routeState?.focusTicketNumber && routeState.focusTicketNumber !== search) {
+      setSearch(routeState.focusTicketNumber);
+    }
+  }, [routeState?.focusTicketNumber]);
+
+  useEffect(() => {
+    const focusNum = routeState?.focusTicketNumber;
+    if (!focusNum || handledFocusRef.current === focusNum || tickets.length === 0) return;
+    const match = tickets.find((t) => String(t.ticketNumber || '').toUpperCase() === focusNum.toUpperCase());
+    if (match) {
+      handledFocusRef.current = focusNum;
+      void openTicket(match.id);
+    }
+  }, [tickets, routeState?.focusTicketNumber]);
 
   useEffect(() => {
     const t = setTimeout(() => {
@@ -79,7 +99,7 @@ export const SupportPage: React.FC = () => {
       setReplyText('');
       setInternalNote(false);
     } catch (err: any) {
-      setError(err?.response?.data?.message || 'Failed to open ticket');
+      showToast('error', err?.response?.data?.message || 'Failed to open ticket');
     }
   };
 
@@ -87,14 +107,14 @@ export const SupportPage: React.FC = () => {
     try {
       const res = await superAdminApi.patch(`/superadmin/support/tickets/${id}`, { status });
       setSelectedTicket(res.data?.data);
+      showToast('success', `Ticket marked as ${status.replace(/_/g, ' ')}`);
       fetchTickets(page);
     } catch (err: any) {
-      setError(err?.response?.data?.message || 'Failed to update ticket');
+      showToast('error', err?.response?.data?.message || 'Failed to update ticket');
     }
   };
 
   const openCreateModal = async () => {
-    setError('');
     setCreateOpen(true);
     if (businesses.length === 0) {
       try {
@@ -109,7 +129,7 @@ export const SupportPage: React.FC = () => {
           setCreateForm((prev) => ({ ...prev, businessId: String(bizList[0].id) }));
         }
       } catch (err: any) {
-        setError(err?.response?.data?.message || 'Failed to load businesses');
+        showToast('error', err?.response?.data?.message || 'Failed to load businesses');
       }
     }
   };
@@ -118,7 +138,6 @@ export const SupportPage: React.FC = () => {
     e.preventDefault();
     if (!createForm.businessId || !createForm.subject.trim() || !createForm.description.trim()) return;
     setCreating(true);
-    setError('');
     try {
       await superAdminApi.post('/superadmin/support/tickets', {
         businessId: Number(createForm.businessId),
@@ -135,9 +154,10 @@ export const SupportPage: React.FC = () => {
         subject: '',
         description: '',
       }));
+      showToast('success', 'Support ticket created');
       await fetchTickets(0);
     } catch (err: any) {
-      setError(err?.response?.data?.message || 'Failed to create support ticket');
+      showToast('error', err?.response?.data?.message || 'Failed to create support ticket');
     } finally {
       setCreating(false);
     }
@@ -153,9 +173,10 @@ export const SupportPage: React.FC = () => {
       });
       setSelectedTicket(res.data?.data);
       setReplyText('');
+      showToast('success', internalNote ? 'Internal note added' : 'Reply sent');
       fetchTickets(page);
     } catch (err: any) {
-      setError(err?.response?.data?.message || 'Failed to send reply');
+      showToast('error', err?.response?.data?.message || 'Failed to send reply');
     }
   };
 
@@ -168,7 +189,7 @@ export const SupportPage: React.FC = () => {
     <div style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
         <div>
-          <h1 style={{ margin: 0, fontSize: '24px', fontWeight: 700, color: '#0F172A' }}>
+          <h1 style={{ margin: 0, fontSize: '24px', fontWeight: 700, color: '#0F274D' }}>
             Support &amp; Complaints
           </h1>
         </div>
@@ -193,10 +214,10 @@ export const SupportPage: React.FC = () => {
       </div>
 
       {/* 4 Interactive Status Summary Cards */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 200px), 1fr))', gap: '14px' }}>
+      <div className="sa-grid-4">
         {[
           { key: 'OPEN', label: 'Open Tickets', count: openCount, color: '#DC2626' },
-          { key: 'IN_PROGRESS', label: 'In Progress', count: inProgressCount, color: '#2563EB' },
+          { key: 'IN_PROGRESS', label: 'In Progress', count: inProgressCount, color: '#1C488D' },
           { key: 'WAITING_FOR_CUSTOMER', label: 'Waiting Customer', count: waitingCount, color: '#D97706' },
           { key: 'RESOLVED', label: 'Resolved / Closed', count: resolvedCount, color: '#059669' },
         ].map((card) => {
@@ -222,10 +243,8 @@ export const SupportPage: React.FC = () => {
         })}
       </div>
 
-      {error && <div style={{ padding: '12px 16px', borderRadius: '8px', background: '#FEF2F2', color: '#B91C1C', fontSize: '14px' }}>{error}</div>}
-
       <div style={saCardStyle}>
-        <div style={{ padding: '14px 16px', borderBottom: '1px solid #E2E8F0', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 170px), 1fr))', gap: '10px' }}>
+        <div className="sa-grid-3" style={{ padding: '14px 16px', borderBottom: '1px solid #E2E8F0' }}>
           <input style={saInputStyle} placeholder="Search ticket # or subject..." value={search} onChange={(e) => setSearch(e.target.value)} />
           <select style={saInputStyle} value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
             <option value="">All Statuses</option>
@@ -249,7 +268,7 @@ export const SupportPage: React.FC = () => {
             <thead>
               <tr style={{ background: '#F8FAFC', textAlign: 'left', color: '#475569', fontSize: '13px' }}>
                 <th style={{ padding: '11px 14px' }}>Ticket #</th>
-                <th style={{ padding: '11px 14px' }}>Business / Branch</th>
+                <th style={{ padding: '11px 14px' }}>Customer</th>
                 <th style={{ padding: '11px 14px' }}>Subject</th>
                 <th style={{ padding: '11px 14px' }}>Priority</th>
                 <th style={{ padding: '11px 14px' }}>Status</th>
@@ -267,8 +286,7 @@ export const SupportPage: React.FC = () => {
                   <tr key={t.id} style={{ borderTop: '1px solid #F1F5F9' }}>
                     <td style={{ padding: '11px 14px', fontFamily: 'monospace', fontWeight: 700 }}>{t.ticketNumber}</td>
                     <td style={{ padding: '11px 14px' }}>
-                      <div style={{ fontWeight: 600 }}>{t.businessName}</div>
-                      {t.branchName && <div style={{ fontSize: '13.5px', color: '#475569', marginTop: '2px' }}>{t.branchName}</div>}
+                      <div style={{ fontWeight: 700, color: '#0F274D' }}>{t.customerName || t.businessName}</div>
                     </td>
                     <td style={{ padding: '11px 14px', fontWeight: 500 }}>{t.subject}</td>
                     <td style={{ padding: '11px 14px' }}><SaStatusBadge status={t.priority} /></td>
@@ -301,7 +319,7 @@ export const SupportPage: React.FC = () => {
           <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '10px', padding: '12px 14px', background: '#F8FAFC', borderRadius: '8px' }}>
               <div>
-                <div style={{ fontSize: '14.5px', fontWeight: 700 }}>{selectedTicket.businessName}</div>
+                <div style={{ fontSize: '14.5px', fontWeight: 700, color: '#0F274D' }}>{selectedTicket.customerName || selectedTicket.businessName}</div>
                 <div style={{ fontSize: '13px', color: '#475569', marginTop: '2px' }}>
                   Diagnostic Access: {selectedTicket.supportAccessGrantedUntil ? `Granted until ${new Date(selectedTicket.supportAccessGrantedUntil).toLocaleString()}` : 'Not granted'}
                 </div>
@@ -321,7 +339,7 @@ export const SupportPage: React.FC = () => {
 
             <div style={{ padding: '12px 14px', border: '1px solid #E2E8F0', borderRadius: '8px', background: '#fff' }}>
               <div style={{ fontSize: '13px', fontWeight: 700, color: '#475569', marginBottom: '4px' }}>Initial Description</div>
-              <div style={{ fontSize: '14.5px', color: '#0F172A', whiteSpace: 'pre-wrap' }}>{selectedTicket.description}</div>
+              <div style={{ fontSize: '14.5px', color: '#0F274D', whiteSpace: 'pre-wrap' }}>{selectedTicket.description}</div>
             </div>
 
             <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', maxHeight: '260px', overflowY: 'auto' }}>
@@ -339,7 +357,7 @@ export const SupportPage: React.FC = () => {
                     <strong>{r.authorName || 'Agent'} {r.isInternalNote ? '(Internal Note)' : ''}</strong>
                     <span>{r.createdAt ? new Date(r.createdAt).toLocaleString() : ''}</span>
                   </div>
-                  <div style={{ fontSize: '14px', color: '#0F172A', whiteSpace: 'pre-wrap' }}>{r.message}</div>
+                  <div style={{ fontSize: '14px', color: '#0F274D', whiteSpace: 'pre-wrap' }}>{r.message}</div>
                 </div>
               ))}
             </div>
@@ -355,7 +373,7 @@ export const SupportPage: React.FC = () => {
               />
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
                 <label style={{ display: 'inline-flex', alignItems: 'center', gap: '7px', fontSize: '14px' }}>
-                  <input type="checkbox" checked={internalNote} onChange={(e) => setInternalNote(e.target.checked)} style={{ width: '16px', height: '16px', accentColor: '#4F46E5' }} />
+                  <input type="checkbox" checked={internalNote} onChange={(e) => setInternalNote(e.target.checked)} style={{ width: '16px', height: '16px', accentColor: '#14376E' }} />
                   Internal Note (hidden from business owner)
                 </label>
                 <button type="submit" style={saPrimaryBtn}>

@@ -15,6 +15,7 @@ import { ReportsScreen } from '../screens/ReportsScreen';
 import { BranchManagementScreen } from '../screens/BranchManagementScreen';
 import { OwnerDashboardScreen } from '../screens/OwnerDashboardScreen';
 import { PlanUpgradeScreen } from '../screens/PlanUpgradeScreen';
+import { SupportScreen } from '../screens/SupportScreen';
 import { COLORS, FONT_SIZES, RADIUS, SHADOWS, SPACING } from '../theme/cafeTheme';
 import { Feather } from '@expo/vector-icons';
 import { BlurView } from 'expo-blur';
@@ -77,39 +78,27 @@ const AnimatedTabItem: React.FC<{
   const pressScale = useRef(new Animated.Value(1)).current;
 
   useEffect(() => {
-    const proxy = { val: isFocused ? 0 : 1 };
-    const tween = gsap.to(proxy, {
-      val: isFocused ? 1 : 0,
-      duration: 0.35,
-      ease: 'back.out(1.6)',
-      onUpdate: () => {
-        focusAnim.setValue(proxy.val);
-      },
-    });
-
-    return () => {
-      tween.kill();
-    };
-  }, [isFocused]);
+    Animated.timing(focusAnim, {
+      toValue: isFocused ? 1 : 0,
+      duration: 120,
+      useNativeDriver: true,
+    }).start();
+  }, [isFocused, focusAnim]);
 
   const handlePressIn = () => {
-    const proxy = { s: 1 };
-    gsap.to(proxy, {
-      s: 0.92,
-      duration: 0.12,
-      ease: 'power1.out',
-      onUpdate: () => pressScale.setValue(proxy.s),
-    });
+    Animated.timing(pressScale, {
+      toValue: 0.93,
+      duration: 70,
+      useNativeDriver: true,
+    }).start();
   };
 
   const handlePressOut = () => {
-    const proxy = { s: 0.92 };
-    gsap.to(proxy, {
-      s: 1,
-      duration: 0.28,
-      ease: 'back.out(2)',
-      onUpdate: () => pressScale.setValue(proxy.s),
-    });
+    Animated.timing(pressScale, {
+      toValue: 1,
+      duration: 110,
+      useNativeDriver: true,
+    }).start();
   };
 
   // Center Prominent FAB (POS)
@@ -259,6 +248,7 @@ const MainTabNavigator: React.FC = () => {
   return (
     <Tab.Navigator
       tabBar={(props) => <CustomFloatingTabBar {...props} />}
+      detachInactiveScreens={false}
       screenOptions={{
         headerShown: false,
         lazy: true,
@@ -279,7 +269,7 @@ const MainTabNavigator: React.FC = () => {
 
 export const RootNavigator: React.FC = () => {
   return (
-    <Stack.Navigator screenOptions={{ headerShown: false, animation: 'slide_from_right' }}>
+    <Stack.Navigator screenOptions={{ headerShown: false, animation: 'slide_from_right', animationDuration: 150 }}>
       <Stack.Screen name="MainTabs" component={MainTabNavigator} />
       <Stack.Screen name="Payments" component={PaymentsScreen} />
       <Stack.Screen name="Kitchen" component={KitchenScreen} />
@@ -289,6 +279,7 @@ export const RootNavigator: React.FC = () => {
       <Stack.Screen name="OwnerDashboard" component={OwnerDashboardScreen} />
       <Stack.Screen name="PlanUpgrade" component={PlanUpgradeScreen} />
       <Stack.Screen name="Purchases" component={ReportsScreen} />
+      <Stack.Screen name="Support" component={SupportScreen} />
     </Stack.Navigator>
   );
 };

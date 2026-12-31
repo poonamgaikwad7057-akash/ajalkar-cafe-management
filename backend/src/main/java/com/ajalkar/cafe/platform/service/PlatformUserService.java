@@ -43,6 +43,23 @@ public class PlatformUserService {
     private final RolePermissionRepository rolePermissionRepository;
     private final UserRoleRepository userRoleRepository;
     private final BusinessUserRepository businessUserRepository;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.ajalkar.cafe.service.CafeRealTimeSyncService realTimeSyncService;
+
+    private void publishUserSync(CafeUser user, String action) {
+        if (realTimeSyncService != null) {
+            realTimeSyncService.publishAfterCommit(com.ajalkar.cafe.dto.RealTimeEventDto.builder()
+                    .eventType("USER_UPDATED")
+                    .businessId(user.getBusinessId() != null ? user.getBusinessId() : 0L)
+                    .branchId(user.getBranchId())
+                    .entityId(String.valueOf(user.getId()))
+                    .action(action)
+                    .timestamp(System.currentTimeMillis())
+                    .message("User " + action.toLowerCase() + ": " + user.getUsername())
+                    .build());
+        }
+    }
     private final BranchUserRepository branchUserRepository;
     private final LoginSessionRepository loginSessionRepository;
     private final AuditLogRepository auditLogRepository;
@@ -132,6 +149,7 @@ public class PlatformUserService {
 
         auditLogService.record("USER", "USER_CREATED", "USER", String.valueOf(user.getId()),
                 bizId, branchId, null, null, uname + ":" + roleCode, "SUCCESS");
+        publishUserSync(user, "CREATE");
         return getUserSummary(user.getId());
     }
 
@@ -173,6 +191,7 @@ public class PlatformUserService {
         syncRoleAndScopeLinks(user, actorId);
         auditLogService.record("USER", "USER_UPDATED", "USER", String.valueOf(id),
                 user.getBusinessId(), user.getBranchId(), null, null, user.getRole(), "SUCCESS");
+        publishUserSync(user, "UPDATE");
         return getUserSummary(id);
     }
 
@@ -191,6 +210,7 @@ public class PlatformUserService {
         }
         auditLogService.record("USER", active ? "USER_ACTIVATED" : "USER_DEACTIVATED", "USER", String.valueOf(id),
                 user.getBusinessId(), user.getBranchId(), null, null, String.valueOf(active), "SUCCESS");
+        publishUserSync(user, "UPDATE");
         return getUserSummary(id);
     }
 
@@ -207,6 +227,7 @@ public class PlatformUserService {
         revokeAllUserSessions(id);
         auditLogService.record("USER", "USER_PASSWORD_RESET", "USER", String.valueOf(id),
                 user.getBusinessId(), user.getBranchId(), null, null, "Password reset", "SUCCESS");
+        publishUserSync(user, "UPDATE");
     }
 
     @Transactional

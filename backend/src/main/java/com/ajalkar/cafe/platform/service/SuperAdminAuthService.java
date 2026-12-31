@@ -55,6 +55,12 @@ public class SuperAdminAuthService {
     private final AuditLogService auditLogService;
     private final SecureRandom secureRandom = new SecureRandom();
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private TwoFactorEmailOtpService twoFactorEmailOtpService;
+
+    @org.springframework.beans.factory.annotation.Value("${app.security.superadmin-mandatory-email-2fa:true}")
+    private boolean superAdminMandatoryEmail2fa = true;
+
     @Transactional(noRollbackFor = {IllegalArgumentException.class, AccessDeniedException.class, ResponseStatusException.class})
     public SuperAdminAuthDto.AuthResponse login(SuperAdminAuthDto.LoginRequest request, HttpServletRequest httpRequest) {
         String ip = AuditLogService.resolveClientIp();
@@ -112,12 +118,26 @@ public class SuperAdminAuthService {
             throw new IllegalArgumentException("Invalid Super Admin credentials");
         }
 
-        boolean requireGlobal2fa = "true".equalsIgnoreCase(getSetting("security.require_2fa_superadmin", "false"))
-                && "SUPER_ADMIN".equals(rawRole) && user.getTwoFactorSecretEnc() != null;
-        if (Boolean.TRUE.equals(user.getTwoFactorEnabled()) || requireGlobal2fa) {
+        boolean requireEmail2fa = (superAdminMandatoryEmail2fa || Boolean.TRUE.equals(user.getTwoFactorEnabled()))
+                && twoFactorEmailOtpService != null;
+        if (requireEmail2fa) {
+            if (request.getTotpCode() == null || request.getTotpCode().isBlank()) {
+                String masked = twoFactorEmailOtpService.sendLoginOtp(user, "Super Admin Console");
+                return SuperAdminAuthDto.AuthResponse.builder()
+                        .requiresTwoFactor(true)
+                        .twoFactorMethod("EMAIL_OTP")
+                        .maskedEmail(masked)
+                        .build();
+            }
+            if (!twoFactorEmailOtpService.verifyLoginOtp(user.getId(), request.getTotpCode())) {
+                recordFailedSession(user.getId(), identifier, "PLATFORM", ip, userAgent, "Invalid Email 2FA code");
+                throw new IllegalArgumentException("Invalid or expired Email verification code");
+            }
+        } else if (Boolean.TRUE.equals(user.getTwoFactorEnabled()) && user.getTwoFactorSecretEnc() != null) {
             if (request.getTotpCode() == null || request.getTotpCode().isBlank()) {
                 return SuperAdminAuthDto.AuthResponse.builder()
                         .requiresTwoFactor(true)
+                        .twoFactorMethod("TOTP")
                         .build();
             }
             String secret = aesEncryptionService.decrypt(user.getTwoFactorSecretEnc());
@@ -361,7 +381,7 @@ public class SuperAdminAuthService {
                 .role(rawRole)
                 .userScope(user.getUserScope())
                 .active(user.getActive())
-                .twoFactorEnabled(Boolean.TRUE.equals(user.getTwoFactorEnabled()))
+                .twoFactorEnabled(superAdminMandatoryEmail2fa || Boolean.TRUE.equals(user.getTwoFactorEnabled()))
                 .mustChangePassword(Boolean.TRUE.equals(user.getMustChangePassword()))
                 .lastLoginAt(user.getLastLoginAt())
                 .permissions(perms)

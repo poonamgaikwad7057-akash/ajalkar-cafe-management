@@ -6,13 +6,13 @@ import { LoginPage } from '../auth/LoginPage';
 import { SignupPage } from '../auth/SignupPage';
 import { GetStartedPage } from '../onboarding/GetStartedPage';
 import { IndustryGuard, SharedModuleGuard } from './IndustryGuard';
-import { OwnerGuard, isOwnerUser } from './OwnerGuard';
+import { OwnerGuard, isOwnerUser, isSingleUserUser } from './OwnerGuard';
+import { useAuth } from '../context/AuthContext';
 import { SuperAdminGuard } from './SuperAdminGuard';
 import { SuperAdminLayout } from '../layouts/SuperAdminLayout';
 import { SuperAdminLoginPage } from '../pages/superadmin/auth/SuperAdminLoginPage';
 import { BusinessesPage } from '../pages/superadmin/businesses/BusinessesPage';
 import { BusinessDetailPage } from '../pages/superadmin/businesses/BusinessDetailPage';
-import { BranchesPage } from '../pages/superadmin/branches/BranchesPage';
 import { SubscriptionPlansPage } from '../pages/superadmin/subscriptions/SubscriptionPlansPage';
 import { SubscriptionsPage } from '../pages/superadmin/subscriptions/SubscriptionsPage';
 import { FreeTrialManagementPage } from '../pages/superadmin/subscriptions/FreeTrialManagementPage';
@@ -20,7 +20,6 @@ import { PaymentsPage } from '../pages/superadmin/payments/PaymentsPage';
 import { UsersRolesPage } from '../pages/superadmin/users/UsersRolesPage';
 import { DashboardPage } from '../pages/superadmin/dashboard/DashboardPage';
 import { BranchSalesPage } from '../pages/superadmin/analytics/BranchSalesPage';
-import { ProfitAnalysisPage } from '../pages/superadmin/payments/ProfitAnalysisPage';
 import { ReportsAnalyticsPage } from '../pages/superadmin/analytics/ReportsAnalyticsPage';
 import { NotificationsPage } from '../pages/superadmin/operations/NotificationsPage';
 import { SystemBackupPage } from '../pages/superadmin/operations/SystemBackupPage';
@@ -46,6 +45,8 @@ import KitchenKOT from '../cafe/KitchenKOT';
 import { Payments as CafePayments } from '../cafe/Payments';
 import CafeSettings from '../cafe/CafeSettings';
 import CafeReports from '../cafe/CafeReports';
+import CafeSupport from '../cafe/CafeSupport';
+import { CustomerQrOrderPage } from '../cafe/CustomerQrOrderPage';
 import { CafeGstReportsSection } from '../cafe/CafeGstReportsSection';
 
 // Shared Business Hub Modules
@@ -57,18 +58,20 @@ import { PaymentModule } from '../payments/PaymentModule';
 import { ReportsModule } from '../reports/ReportsModule';
 import { PricingPlansModule } from '../plans/PricingPlansModule';
 import { PurchaseDashboard } from '../purchase/PurchaseDashboard';
+import { getTabItem } from '../utils/tabSession';
+import { LegalDocumentPage, AccountDeletionPage } from '../legal/LegalPages';
 
 // Dynamic Root Redirector
 const DynamicRootRedirect: React.FC = () => {
-  const token = localStorage.getItem('ajalkar_token');
+  const token = getTabItem('ajalkar_token');
   const savedIndustry = (localStorage.getItem('ajalkar_industry') || 'CAFE').toUpperCase();
-  const rawUser = localStorage.getItem('ajalkar_user');
+  const rawUser = getTabItem('ajalkar_user');
   let user: any = null;
   try {
     user = rawUser ? JSON.parse(rawUser) : null;
   } catch {}
 
-  const rawBusiness = localStorage.getItem('ajalkar_business');
+  const rawBusiness = getTabItem('ajalkar_business');
   let business: any = null;
   try {
     business = rawBusiness ? JSON.parse(rawBusiness) : null;
@@ -91,6 +94,19 @@ const DynamicRootRedirect: React.FC = () => {
   return <Navigate to="/login?industry=cafe" replace />;
 };
 
+// Restricts /cafe/plans & /cafe/subscription strictly to Single Users.
+// Multi-branch Admins are redirected to /owner/subscription; Sub-branches are redirected to /cafe/dashboard.
+const CafeSubscriptionGate: React.FC = () => {
+  const { user } = useAuth();
+  if (isSingleUserUser(user)) {
+    return <PricingPlansModule />;
+  }
+  if (isOwnerUser(user)) {
+    return <Navigate to="/owner/subscription" replace />;
+  }
+  return <Navigate to="/cafe/dashboard" replace />;
+};
+
 export const AppRoutes: React.FC = () => {
   return (
     <Routes>
@@ -108,12 +124,12 @@ export const AppRoutes: React.FC = () => {
         <Route path="dashboard" element={<DashboardPage />} />
         <Route path="businesses" element={<BusinessesPage />} />
         <Route path="businesses/:id" element={<BusinessDetailPage />} />
-        <Route path="branches" element={<BranchesPage />} />
+        <Route path="subscription-payment" element={<Navigate to="/superadmin/subscriptions" replace />} />
         <Route path="subscriptions" element={<SubscriptionsPage />} />
         <Route path="plans" element={<SubscriptionPlansPage />} />
         <Route path="trials" element={<FreeTrialManagementPage />} />
         <Route path="payments" element={<PaymentsPage />} />
-        <Route path="profit-analysis" element={<ProfitAnalysisPage />} />
+        <Route path="profit-analysis" element={<Navigate to="/superadmin/reports" replace />} />
         <Route path="users" element={<UsersRolesPage />} />
         <Route path="branch-sales" element={<BranchSalesPage />} />
         <Route path="reports" element={<ReportsAnalyticsPage />} />
@@ -127,6 +143,14 @@ export const AppRoutes: React.FC = () => {
       <Route path="/cafe/login" element={<Navigate to="/login?industry=cafe" replace />} />
       <Route path="/hotel/login" element={<Navigate to="/login?industry=cafe" replace />} />
       <Route path="/mess/login" element={<Navigate to="/login?industry=cafe" replace />} />
+
+      {/* Public Legal, Compliance & Account Deletion Routes (Accessible Without Login) */}
+      <Route path="/privacy-policy" element={<LegalDocumentPage docKey="privacy-policy" />} />
+      <Route path="/terms-and-conditions" element={<LegalDocumentPage docKey="terms-and-conditions" />} />
+      <Route path="/subscription-policy" element={<LegalDocumentPage docKey="subscription-policy" />} />
+      <Route path="/refund-policy" element={<LegalDocumentPage docKey="refund-policy" />} />
+      <Route path="/cancellation-policy" element={<LegalDocumentPage docKey="cancellation-policy" />} />
+      <Route path="/account-deletion" element={<AccountDeletionPage />} />
 
       {/* Auth Routes */}
       <Route element={<AuthLayout />}>
@@ -155,10 +179,11 @@ export const AppRoutes: React.FC = () => {
         <Route path="/owner/dashboard" element={<OwnerDashboard />} />
         <Route path="/owner/overview" element={<OwnerDashboard />} />
         <Route path="/owner/branches" element={<BranchManagementModule />} />
-        <Route path="/owner/profit-analysis" element={<Navigate to="/owner/reports" replace />} />
+        <Route path="/owner/profit-analysis" element={<ProfitAnalysisModule />} />
         <Route path="/owner/reports" element={<OwnerReportsModule />} />
-        <Route path="/owner/billing-performance" element={<Navigate to="/owner/reports" replace />} />
+        <Route path="/owner/billing-performance" element={<BillingPerformanceModule />} />
         <Route path="/owner/plans" element={<PricingPlansModule />} />
+        <Route path="/owner/subscription" element={<PricingPlansModule />} />
         <Route path="/owner/settings" element={<OwnerSettingsModule />} />
       </Route>
 
@@ -223,6 +248,14 @@ export const AppRoutes: React.FC = () => {
           }
         />
         <Route
+          path="/cafe/support"
+          element={
+            <IndustryGuard requiredIndustry="CAFE">
+              <CafeSupport />
+            </IndustryGuard>
+          }
+        />
+        <Route
           path="/cafe/settings"
           element={
             <IndustryGuard requiredIndustry="CAFE">
@@ -234,7 +267,15 @@ export const AppRoutes: React.FC = () => {
           path="/cafe/plans"
           element={
             <IndustryGuard requiredIndustry="CAFE">
-              <PricingPlansModule />
+              <CafeSubscriptionGate />
+            </IndustryGuard>
+          }
+        />
+        <Route
+          path="/cafe/subscription"
+          element={
+            <IndustryGuard requiredIndustry="CAFE">
+              <CafeSubscriptionGate />
             </IndustryGuard>
           }
         />
@@ -315,7 +356,7 @@ export const AppRoutes: React.FC = () => {
           path="/plans"
           element={
             <SharedModuleGuard>
-              <PricingPlansModule />
+              <CafeSubscriptionGate />
             </SharedModuleGuard>
           }
         />
@@ -325,12 +366,17 @@ export const AppRoutes: React.FC = () => {
         <Route path="/admin/dashboard" element={<Navigate to="/owner/dashboard" replace />} />
         <Route path="/admin/cafe" element={<Navigate to="/cafe/dashboard" replace />} />
         <Route path="/admin-panel" element={<Navigate to="/owner/dashboard" replace />} />
+        <Route path="/hotel/plans" element={<Navigate to="/owner/subscription" replace />} />
         <Route path="/hotel" element={<Navigate to="/cafe/dashboard" replace />} />
         <Route path="/hotel/*" element={<Navigate to="/cafe/dashboard" replace />} />
         <Route path="/mess" element={<Navigate to="/cafe/dashboard" replace />} />
         <Route path="/mess/*" element={<Navigate to="/cafe/dashboard" replace />} />
         <Route path="/cafe" element={<Navigate to="/cafe/dashboard" replace />} />
       </Route>
+
+      {/* Public Customer Table QR Ordering Route (No login or billing UI) */}
+      <Route path="/qr-order" element={<CustomerQrOrderPage />} />
+      <Route path="/order" element={<CustomerQrOrderPage />} />
 
       {/* Default landing page: Business Registration Setup (Get Started Step 1) */}
       <Route index element={<Navigate to="/get-started?step=1" replace />} />

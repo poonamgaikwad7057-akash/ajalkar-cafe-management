@@ -17,6 +17,10 @@ export interface OnboardingPayload {
   planId: string;
   billingCycle?: 'MONTHLY' | 'ANNUAL';
   adminPassword?: string;
+  termsAccepted?: boolean;
+  privacyAccepted?: boolean;
+  legalVersion?: string;
+  consentSource?: string;
 }
 
 export interface OnboardingResult {
@@ -62,6 +66,10 @@ export const onboardingService = {
       address: payload.address ? payload.address.trim() : undefined,
       city: payload.city ? payload.city.trim() : undefined,
       state: payload.state ? payload.state.trim() : undefined,
+      termsAccepted: payload.termsAccepted ?? true,
+      privacyAccepted: payload.privacyAccepted ?? true,
+      legalVersion: payload.legalVersion || '1.0',
+      consentSource: payload.consentSource || 'MOBILE',
     };
 
     let token = '';

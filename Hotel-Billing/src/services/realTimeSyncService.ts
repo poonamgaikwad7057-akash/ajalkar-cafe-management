@@ -6,6 +6,7 @@
 
 import { useEffect, useState, useRef } from 'react';
 import api from './api';
+import { getTabItem } from '../utils/tabSession';
 import { getActiveBusinessId, invalidateSettingsCache } from './cafeService';
 
 export interface RealTimeEvent {
@@ -23,6 +24,8 @@ export interface RealTimeEvent {
     | 'PAYMENT_RECORDED'
     | 'TABLE_UPDATED'
     | 'TABLES_SEEDED'
+    | 'QR_ORDER_RECEIVED'
+    | 'QR_ORDER_UPDATED'
     | 'BRANCH_UPDATED'
     | 'BRANCH_STATUS_CHANGED'
     | 'INIT'
@@ -58,7 +61,7 @@ class RealTimeSyncManager {
   // Fast /realtime/poll fallback state (guarantees <= 2s sync even if SSE is buffered or drops)
   private pollTimer: any = null;
   private isPolling = false;
-  private lastPollTimestamp = 0;
+  private lastPollTimestamp = Date.now();
   private processedEventKeys: Set<string> = new Set();
   private activeBizId: number = 1;
   private activeBranchId: number | string | null = null;
@@ -93,7 +96,7 @@ class RealTimeSyncManager {
 
   private hasToken(): boolean {
     try {
-      return Boolean(typeof localStorage !== 'undefined' && localStorage.getItem('ajalkar_token'));
+      return Boolean(typeof window !== 'undefined' && getTabItem('ajalkar_token'));
     } catch {
       return false;
     }
@@ -105,6 +108,9 @@ class RealTimeSyncManager {
       this.broadcastChannel = new BroadcastChannel('ajalkar_realtime_sync');
       this.broadcastChannel.onmessage = (event) => {
         if (event.data && typeof event.data === 'object' && event.data.eventType) {
+          if (event.data.businessId && Number(event.data.businessId) !== Number(getActiveBusinessId())) {
+            return;
+          }
           this.dispatchLocal(event.data as RealTimeEvent, false);
         }
       };
@@ -123,7 +129,7 @@ class RealTimeSyncManager {
         this.eventSource = null;
       }
 
-      const savedToken = token || localStorage.getItem('ajalkar_token') || '';
+      const savedToken = token || getTabItem('ajalkar_token') || '';
       const bizId = businessId || getActiveBusinessId();
       const isOwnerRoute = typeof window !== 'undefined' && window.location.pathname.startsWith('/owner');
       const brId =
@@ -131,7 +137,7 @@ class RealTimeSyncManager {
           ? branchId
           : isOwnerRoute
           ? null
-          : localStorage.getItem('ajalkar_selected_branch_id');
+          : getTabItem('ajalkar_selected_branch_id');
 
       this.activeBizId = bizId;
       this.activeBranchId = brId;
@@ -195,7 +201,6 @@ class RealTimeSyncManager {
         this.isConnected = true;
         this.reconnectDelay = 2000;
         this.notifyStatus(true);
-        console.log('[RealTime] Connected to Centralized Real-Time Stream via SSE');
         if (this.wasDisconnected) {
           this.wasDisconnected = false;
           window.dispatchEvent(new CustomEvent('cafe_data_updated', { detail: { reconnected: true, timestamp: Date.now() } }));
@@ -237,6 +242,10 @@ class RealTimeSyncManager {
         'TABLES_SEEDED',
         'BRANCH_UPDATED',
         'BRANCH_STATUS_CHANGED',
+        'SUBSCRIPTION_UPDATED',
+        'BUSINESS_UPDATED',
+        'USER_UPDATED',
+        'SUPPORT_TICKET_UPDATED',
       ];
 
       eventTypes.forEach((type) => {
@@ -273,8 +282,10 @@ class RealTimeSyncManager {
       clearInterval(this.pollTimer);
     }
     this.pollTimer = setInterval(() => {
-      void this.pollEvents();
-    }, 1500);
+      if (!this.isConnected) {
+        void this.pollEvents();
+      }
+    }, 5000);
   }
 
   private stopPolling() {

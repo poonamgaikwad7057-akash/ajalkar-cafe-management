@@ -51,6 +51,7 @@ public class PlatformAnalyticsService {
 
     private final CafeBusinessRepository businessRepository;
     private final CafeBranchRepository branchRepository;
+    private final com.ajalkar.cafe.repository.CafeUserRepository userRepository;
     private final SubscriptionRepository subscriptionRepository;
     private final PlatformPaymentRepository paymentRepository;
     private final RefundRepository refundRepository;
@@ -70,6 +71,7 @@ public class PlatformAnalyticsService {
             case "TODAY" -> new LocalDate[]{today, today};
             case "YESTERDAY" -> new LocalDate[]{today.minusDays(1), today.minusDays(1)};
             case "LAST_7_DAYS" -> new LocalDate[]{today.minusDays(6), today};
+            case "LAST_30_DAYS" -> new LocalDate[]{today.minusDays(29), today};
             case "THIS_MONTH" -> new LocalDate[]{today.withDayOfMonth(1), today};
             case "LAST_MONTH" -> {
                 YearMonth prev = YearMonth.from(today).minusMonths(1);
@@ -77,10 +79,11 @@ public class PlatformAnalyticsService {
             }
             case "LAST_3_MONTHS" -> new LocalDate[]{today.minusMonths(3).withDayOfMonth(1), today};
             case "THIS_YEAR" -> new LocalDate[]{today.withDayOfYear(1), today};
-            case "CUSTOM" -> new LocalDate[]{
-                    startDate != null ? startDate : today.minusDays(30),
-                    endDate != null ? endDate : today
-            };
+            case "CUSTOM" -> {
+                LocalDate s = startDate != null ? startDate : today.minusDays(29);
+                LocalDate e = endDate != null ? endDate : today;
+                yield s.isAfter(e) ? new LocalDate[]{e, s} : new LocalDate[]{s, e};
+            }
             default -> new LocalDate[]{today.withDayOfMonth(1), today};
         };
     }
@@ -96,7 +99,7 @@ public class PlatformAnalyticsService {
 
         List<CafeBusiness> allBusinesses = businessRepository.findAll();
         List<CafeBranch> allBranches = branchRepository.findAll();
-        List<Subscription> allSubs = subscriptionRepository.findAll();
+        List<Subscription> allSubs = PlatformSubscriptionService.selectCustomerSubscriptions(subscriptionRepository.findAll());
         List<PlatformPayment> allPayments = paymentRepository.findAll();
         List<Refund> allRefunds = refundRepository.findAll();
         List<SupportTicket> allTickets = supportTicketRepository.findAll();
@@ -105,6 +108,7 @@ public class PlatformAnalyticsService {
 
         Map<Long, CafeBusiness> bizMap = allBusinesses.stream()
                 .collect(Collectors.toMap(CafeBusiness::getId, b -> b, (a, b) -> a));
+        Map<Long, String> customerNames = PlatformSubscriptionService.resolveCustomerNames(allBusinesses, userRepository.findAll());
         Map<Long, CafeBranch> branchMap = allBranches.stream()
                 .collect(Collectors.toMap(CafeBranch::getId, b -> b, (a, b) -> a));
 
@@ -129,6 +133,15 @@ public class PlatformAnalyticsService {
                 .count();
         long expiredSubs = allSubs.stream().filter(s -> "EXPIRED".equalsIgnoreCase(s.getStatus())).count();
 
+        long monthlyCount = allSubs.stream()
+                .filter(s -> "ACTIVE".equalsIgnoreCase(s.getStatus()) && "MONTHLY".equalsIgnoreCase(s.getPlanType()))
+                .count();
+        long quarterlyCount = allSubs.stream()
+                .filter(s -> "ACTIVE".equalsIgnoreCase(s.getStatus()) && "QUARTERLY".equalsIgnoreCase(s.getPlanType()))
+                .count();
+        long halfYearlyCount = allSubs.stream()
+                .filter(s -> "ACTIVE".equalsIgnoreCase(s.getStatus()) && "HALF_YEARLY".equalsIgnoreCase(s.getPlanType()))
+                .count();
         long yearlyCount = allSubs.stream()
                 .filter(s -> "ACTIVE".equalsIgnoreCase(s.getStatus()) && "YEARLY".equalsIgnoreCase(s.getPlanType()))
                 .count();
@@ -142,6 +155,9 @@ public class PlatformAnalyticsService {
         List<PlatformPayment> paidPayments = allPayments.stream()
                 .filter(p -> PAID_PAYMENT_STATUSES.contains(upper(p.getStatus())))
                 .toList();
+        long successfulPaymentsCount = allPayments.stream()
+                .filter(p -> "SUCCESS".equalsIgnoreCase(p.getStatus()))
+                .count();
 
         BigDecimal todayRev = paidPayments.stream()
                 .filter(p -> p.getPaidAtUtc() != null && p.getPaidAtUtc().toLocalDate().equals(today))
@@ -158,37 +174,91 @@ public class PlatformAnalyticsService {
                 .map(p -> nz(p.getTotalAmount()))
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
 
+        BigDecimal filteredRev = paidPayments.stream()
+                .filter(p -> {
+                    LocalDateTime ts = p.getPaidAtUtc() != null ? p.getPaidAtUtc() : p.getCreatedAt();
+                    return ts != null && !ts.isBefore(startDt) && !ts.isAfter(endDt);
+                })
+                .map(p -> nz(p.getTotalAmount()))
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+
         long pendingPayments = allPayments.stream()
                 .filter(p -> "PENDING".equalsIgnoreCase(p.getStatus()))
+                .filter(p -> {
+                    LocalDateTime ts = p.getCreatedAt() != null ? p.getCreatedAt() : p.getPaidAtUtc();
+                    return ts != null && !ts.isBefore(startDt) && !ts.isAfter(endDt);
+                })
+                .count();
+
+        long failedPayments = allPayments.stream()
+                .filter(p -> "FAILED".equalsIgnoreCase(p.getStatus()))
+                .filter(p -> {
+                    LocalDateTime ts = p.getCreatedAt() != null ? p.getCreatedAt() : p.getPaidAtUtc();
+                    return ts != null && !ts.isBefore(startDt) && !ts.isAfter(endDt);
+                })
                 .count();
 
         BigDecimal totalRefunds = allRefunds.stream()
                 .filter(r -> "PROCESSED".equalsIgnoreCase(r.getStatus()) || "SUCCESS".equalsIgnoreCase(r.getStatus()))
+                .filter(r -> {
+                    LocalDateTime ts = r.getProcessedAtUtc() != null ? r.getProcessedAtUtc() : r.getCreatedAt();
+                    return ts != null && !ts.isBefore(startDt) && !ts.isAfter(endDt);
+                })
                 .map(r -> nz(r.getAmount()))
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
 
-        // Chart 1: Daily revenue trend across selected range (cap max 31 buckets for readability)
-        Map<LocalDate, BigDecimal> dailyMap = new TreeMap<>();
-        LocalDate cursor = start.isBefore(end.minusDays(30)) ? end.minusDays(30) : start;
-        while (!cursor.isAfter(end)) {
-            dailyMap.put(cursor, BigDecimal.ZERO);
-            cursor = cursor.plusDays(1);
-        }
-        for (PlatformPayment p : paidPayments) {
-            if (p.getPaidAtUtc() != null) {
-                LocalDate d = p.getPaidAtUtc().toLocalDate();
-                if (dailyMap.containsKey(d)) {
-                    dailyMap.put(d, dailyMap.get(d).add(nz(p.getTotalAmount())));
+        // Chart 1: Revenue trend across selected range (daily for <= 45 days, monthly for wider ranges)
+        List<PlatformAnalyticsDto.LabelValuePoint> dailyTrend;
+        long spanDays = java.time.temporal.ChronoUnit.DAYS.between(start, end) + 1;
+        if (spanDays <= 45) {
+            Map<LocalDate, BigDecimal> dailyMap = new TreeMap<>();
+            LocalDate cursor = start;
+            while (!cursor.isAfter(end)) {
+                dailyMap.put(cursor, BigDecimal.ZERO);
+                cursor = cursor.plusDays(1);
+            }
+            for (PlatformPayment p : paidPayments) {
+                LocalDateTime ts = p.getPaidAtUtc() != null ? p.getPaidAtUtc() : p.getCreatedAt();
+                if (ts != null) {
+                    LocalDate d = ts.toLocalDate();
+                    if (dailyMap.containsKey(d)) {
+                        dailyMap.put(d, dailyMap.get(d).add(nz(p.getTotalAmount())));
+                    }
                 }
             }
+            dailyTrend = dailyMap.entrySet().stream()
+                    .map(e -> PlatformAnalyticsDto.LabelValuePoint.builder()
+                            .label(e.getKey().format(DATE_FMT))
+                            .value(e.getValue())
+                            .count(0)
+                            .build())
+                    .toList();
+        } else {
+            Map<YearMonth, BigDecimal> rangeMonthMap = new TreeMap<>();
+            YearMonth ymStart = YearMonth.from(start);
+            YearMonth ymEnd = YearMonth.from(end);
+            YearMonth ymCursor = ymStart;
+            while (!ymCursor.isAfter(ymEnd)) {
+                rangeMonthMap.put(ymCursor, BigDecimal.ZERO);
+                ymCursor = ymCursor.plusMonths(1);
+            }
+            for (PlatformPayment p : paidPayments) {
+                LocalDateTime ts = p.getPaidAtUtc() != null ? p.getPaidAtUtc() : p.getCreatedAt();
+                if (ts != null && !ts.isBefore(startDt) && !ts.isAfter(endDt)) {
+                    YearMonth ym = YearMonth.from(ts);
+                    if (rangeMonthMap.containsKey(ym)) {
+                        rangeMonthMap.put(ym, rangeMonthMap.get(ym).add(nz(p.getTotalAmount())));
+                    }
+                }
+            }
+            dailyTrend = rangeMonthMap.entrySet().stream()
+                    .map(e -> PlatformAnalyticsDto.LabelValuePoint.builder()
+                            .label(e.getKey().format(MONTH_FMT))
+                            .value(e.getValue())
+                            .count(0)
+                            .build())
+                    .toList();
         }
-        List<PlatformAnalyticsDto.LabelValuePoint> dailyTrend = dailyMap.entrySet().stream()
-                .map(e -> PlatformAnalyticsDto.LabelValuePoint.builder()
-                        .label(e.getKey().format(DATE_FMT))
-                        .value(e.getValue())
-                        .count(0)
-                        .build())
-                .toList();
 
         // Chart 2: Monthly revenue trend (last 6 months)
         Map<YearMonth, BigDecimal> monthlyMap = new TreeMap<>();
@@ -308,8 +378,9 @@ public class PlatformAnalyticsService {
                 .limit(10)
                 .toList();
 
-        // 6 Live Tables
+        // 6 Live Tables (filtered to selected date range where timestamp applies)
         List<Map<String, Object>> recentBusinesses = allBusinesses.stream()
+                .filter(b -> b.getCreatedAt() != null && !b.getCreatedAt().isBefore(startDt) && !b.getCreatedAt().isAfter(endDt))
                 .sorted(Comparator.comparing(CafeBusiness::getCreatedAt, Comparator.nullsLast(Comparator.reverseOrder())))
                 .limit(6)
                 .map(b -> {
@@ -323,6 +394,7 @@ public class PlatformAnalyticsService {
                 }).toList();
 
         List<Map<String, Object>> recentBranches = allBranches.stream()
+                .filter(br -> br.getCreatedAt() != null && !br.getCreatedAt().isBefore(startDt) && !br.getCreatedAt().isAfter(endDt))
                 .sorted(Comparator.comparing(CafeBranch::getCreatedAt, Comparator.nullsLast(Comparator.reverseOrder())))
                 .limit(6)
                 .map(br -> {
@@ -337,6 +409,10 @@ public class PlatformAnalyticsService {
                 }).toList();
 
         List<Map<String, Object>> recentPayments = allPayments.stream()
+                .filter(p -> {
+                    LocalDateTime ts = p.getPaidAtUtc() != null ? p.getPaidAtUtc() : p.getCreatedAt();
+                    return ts != null && !ts.isBefore(startDt) && !ts.isAfter(endDt);
+                })
                 .sorted(Comparator.comparing(PlatformPayment::getCreatedAt, Comparator.nullsLast(Comparator.reverseOrder())))
                 .limit(6)
                 .map(p -> {
@@ -345,6 +421,7 @@ public class PlatformAnalyticsService {
                     CafeBusiness bz = bizMap.get(p.getBusinessId());
                     CafeBranch br = branchMap.get(p.getBranchId());
                     m.put("businessName", bz != null ? bz.getBusinessName() : "—");
+                    m.put("customerName", customerNames.getOrDefault(p.getBusinessId(), bz != null ? bz.getBusinessName() : "—"));
                     m.put("branchName", br != null ? br.getBranchName() : "—");
                     m.put("totalAmount", p.getTotalAmount());
                     m.put("status", p.getStatus());
@@ -363,6 +440,7 @@ public class PlatformAnalyticsService {
                     CafeBusiness bz = bizMap.get(s.getBusinessId());
                     CafeBranch br = branchMap.get(s.getBranchId());
                     m.put("businessName", bz != null ? bz.getBusinessName() : "—");
+                    m.put("customerName", customerNames.getOrDefault(s.getBusinessId(), bz != null ? bz.getBusinessName() : "—"));
                     m.put("branchName", br != null ? br.getBranchName() : "—");
                     m.put("planType", s.getPlanType());
                     m.put("status", s.getStatus());
@@ -371,6 +449,10 @@ public class PlatformAnalyticsService {
                 }).toList();
 
         List<Map<String, Object>> recentTickets = allTickets.stream()
+                .filter(t -> {
+                    LocalDateTime ts = t.getUpdatedAt() != null ? t.getUpdatedAt() : t.getCreatedAt();
+                    return ts != null && !ts.isBefore(startDt) && !ts.isAfter(endDt);
+                })
                 .sorted(Comparator.comparing(SupportTicket::getUpdatedAt, Comparator.nullsLast(Comparator.reverseOrder())))
                 .limit(6)
                 .map(t -> {
@@ -378,6 +460,7 @@ public class PlatformAnalyticsService {
                     m.put("ticketNumber", t.getTicketNumber());
                     CafeBusiness bz = bizMap.get(t.getBusinessId());
                     m.put("businessName", bz != null ? bz.getBusinessName() : "—");
+                    m.put("customerName", customerNames.getOrDefault(t.getBusinessId(), bz != null ? bz.getBusinessName() : "—"));
                     m.put("subject", t.getSubject());
                     m.put("priority", t.getPriority());
                     m.put("status", t.getStatus());
@@ -411,13 +494,19 @@ public class PlatformAnalyticsService {
                 .activeTrials(activeTrials)
                 .expiringSoon7Days(expiringSoon)
                 .expiredSubscriptions(expiredSubs)
+                .monthlyPlanCount(monthlyCount)
+                .quarterlyPlanCount(quarterlyCount)
+                .halfYearlyPlanCount(halfYearlyCount)
                 .yearlyPlanCount(yearlyCount)
                 .threeYearPlanCount(threeYearCount)
                 .lifetimePlanCount(lifetimeCount)
                 .todayRevenue(todayRev)
                 .monthlyRevenue(monthlyRev)
                 .totalRevenue(totalRev)
+                .filteredRevenue(filteredRev)
+                .successfulPaymentsCount(successfulPaymentsCount)
                 .pendingPaymentsCount(pendingPayments)
+                .failedPaymentsCount(failedPayments)
                 .totalRefundsAmount(totalRefunds)
                 .dailyRevenueTrend(dailyTrend)
                 .monthlyRevenueTrend(monthlyTrend)
@@ -713,21 +802,19 @@ public class PlatformAnalyticsService {
 
         switch (rType) {
             case "SUBSCRIPTIONS" -> {
-                cols = List.of("ID", "Business", "Branch", "Plan Type", "Status", "Starts (UTC)", "Expires (UTC)");
-                List<Subscription> subs = subscriptionRepository.findAll().stream()
+                cols = List.of("ID", "Business", "Plan Type", "Status", "Starts (UTC)", "Expires (UTC)");
+                List<Subscription> subs = PlatformSubscriptionService.selectCustomerSubscriptions(subscriptionRepository.findAll()).stream()
                         .filter(s -> businessId == null || Objects.equals(s.getBusinessId(), businessId))
                         .filter(s -> planType == null || planType.isBlank() || s.getPlanType().equalsIgnoreCase(planType))
                         .filter(s -> status == null || status.isBlank() || s.getStatus().equalsIgnoreCase(status))
-                        .filter(s -> startDt == null || !s.getStartsAtUtc().isBefore(startDt))
-                        .filter(s -> endDt == null || !s.getStartsAtUtc().isAfter(endDt))
+                        .filter(s -> startDt == null || (s.getStartsAtUtc() != null && !s.getStartsAtUtc().isBefore(startDt)))
+                        .filter(s -> endDt == null || (s.getStartsAtUtc() != null && !s.getStartsAtUtc().isAfter(endDt)))
                         .toList();
                 for (Subscription s : subs) {
                     CafeBusiness bz = bizMap.get(s.getBusinessId());
-                    CafeBranch br = brMap.get(s.getBranchId());
                     rows.add(List.of(
                             String.valueOf(s.getId()),
                             bz != null ? bz.getBusinessName() : "—",
-                            br != null ? br.getBranchName() : "—",
                             s.getPlanType(),
                             s.getStatus(),
                             s.getStartsAtUtc() != null ? s.getStartsAtUtc().toLocalDate().toString() : "—",

@@ -12,6 +12,9 @@ public interface PlatformPaymentRepository extends JpaRepository<PlatformPayment
     Optional<PlatformPayment> findByGatewayOrderId(String gatewayOrderId);
     Optional<PlatformPayment> findByGatewayPaymentId(String gatewayPaymentId);
     List<PlatformPayment> findByBusinessIdOrderByCreatedAtDesc(Long businessId);
+    List<PlatformPayment> findByBusinessIdOrderByIdDesc(Long businessId);
+    List<PlatformPayment> findBySubscriptionIdOrderByIdDesc(Long subscriptionId);
     List<PlatformPayment> findByBranchIdOrderByCreatedAtDesc(Long branchId);
     long countByStatus(String status);
+    boolean existsByPlanId(Long planId);
 }

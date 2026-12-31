@@ -35,6 +35,7 @@ public class PlatformProductService {
     private final CafeBusinessRepository businessRepository;
     private final CafeBranchRepository branchRepository;
     private final AuditLogService auditLogService;
+    private final com.ajalkar.cafe.service.CafeRealTimeSyncService realTimeSyncService;
     private final ObjectMapper objectMapper;
 
     @Transactional(readOnly = true)
@@ -65,6 +66,7 @@ public class PlatformProductService {
 
         auditLogService.record("PRODUCT", "PRODUCT_UPDATED", "PRODUCT", String.valueOf(id),
                 null, null, p.getCode(), null, p.getName(), "SUCCESS");
+        publishProductSync(0L, String.valueOf(id), "UPDATE", "Product '" + p.getName() + "' updated");
         return toSummary(p);
     }
 
@@ -80,6 +82,7 @@ public class PlatformProductService {
 
         auditLogService.record("PRODUCT", "PRODUCT_STATUS_CHANGED", "PRODUCT", String.valueOf(id),
                 null, null, p.getCode(), oldStatus, nextStatus, "SUCCESS");
+        publishProductSync(0L, String.valueOf(id), "STATUS_CHANGE", "Product '" + p.getName() + "' is now " + nextStatus);
         return toSummary(p);
     }
 
@@ -112,6 +115,21 @@ public class PlatformProductService {
 
         auditLogService.record("PRODUCT", "PRODUCT_BUSINESS_ASSIGNED", "BUSINESS_PRODUCT", String.valueOf(biz.getId()),
                 biz.getId(), null, product.getCode(), null, nextStatus, "SUCCESS");
+        publishProductSync(biz.getId(), String.valueOf(biz.getId()), "UPDATE",
+                "Product '" + product.getName() + "' status updated to " + nextStatus + " for " + biz.getBusinessName());
+    }
+
+    private void publishProductSync(Long businessId, String entityId, String action, String message) {
+        if (realTimeSyncService != null) {
+            realTimeSyncService.publishAfterCommit(com.ajalkar.cafe.dto.RealTimeEventDto.builder()
+                    .eventType("SETTINGS_UPDATED")
+                    .businessId(businessId != null ? businessId : 0L)
+                    .entityId(entityId)
+                    .action(action)
+                    .timestamp(System.currentTimeMillis())
+                    .message(message)
+                    .build());
+        }
     }
 
     @Transactional(readOnly = true)

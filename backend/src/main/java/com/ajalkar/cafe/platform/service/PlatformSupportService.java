@@ -42,6 +42,7 @@ public class PlatformSupportService {
     private final CafeUserRepository userRepository;
     private final PlatformNotificationService notificationService;
     private final AuditLogService auditLogService;
+    private final com.ajalkar.cafe.service.CafeRealTimeSyncService realTimeSyncService;
 
     public Page<PlatformOperationsDto.TicketSummary> listTickets(
             String search, String status, String priority, Long businessId, int page, int size
@@ -125,6 +126,7 @@ public class PlatformSupportService {
         notificationService.dispatch("SUPPORT_TICKET_CREATED", "IN_APP", null, businessId, req.getBranchId(),
                 null, "New Support Ticket", "Ticket " + num + ": " + saved.getSubject(),
                 Map.of("ticketNumber", num, "subject", saved.getSubject()));
+        publishTicketSync(saved.getBusinessId(), saved.getBranchId(), saved.getId(), "CREATE", "New ticket " + num + " created");
 
         return toTicketSummary(saved, true, includeInternalNotes);
     }
@@ -155,6 +157,7 @@ public class PlatformSupportService {
         ticketRepository.save(t);
         auditLogService.record("SUPPORT", "TICKET_REPLIED", "SUPPORT_TICKET", String.valueOf(ticketId),
                 t.getBusinessId(), t.getBranchId(), "CAFE", null, internal ? "internal" : "public", "SUCCESS");
+        publishTicketSync(t.getBusinessId(), t.getBranchId(), t.getId(), "UPDATE", "Reply added to ticket " + t.getTicketNumber());
         return toTicketSummary(t, true, allowInternal);
     }
 
@@ -175,6 +178,7 @@ public class PlatformSupportService {
         ticketRepository.save(t);
         auditLogService.record("SUPPORT", "TICKET_UPDATED", "SUPPORT_TICKET", String.valueOf(ticketId),
                 t.getBusinessId(), t.getBranchId(), "CAFE", null, t.getStatus(), "SUCCESS");
+        publishTicketSync(t.getBusinessId(), t.getBranchId(), t.getId(), "UPDATE", "Ticket " + t.getTicketNumber() + " updated to " + t.getStatus());
         return toTicketSummary(t, true, true);
     }
 
@@ -190,7 +194,22 @@ public class PlatformSupportService {
         ticketRepository.save(t);
         auditLogService.record("SUPPORT", "SUPPORT_ACCESS_GRANTED", "SUPPORT_TICKET", String.valueOf(ticketId),
                 t.getBusinessId(), t.getBranchId(), "CAFE", null, boundedHours + "h", "SUCCESS");
+        publishTicketSync(t.getBusinessId(), t.getBranchId(), t.getId(), "UPDATE", "Support access granted for " + boundedHours + "h");
         return toTicketSummary(t, true, false);
+    }
+
+    private void publishTicketSync(Long businessId, Long branchId, Long ticketId, String action, String message) {
+        if (realTimeSyncService != null) {
+            realTimeSyncService.publishAfterCommit(com.ajalkar.cafe.dto.RealTimeEventDto.builder()
+                    .eventType("SUPPORT_TICKET_UPDATED")
+                    .businessId(businessId != null ? businessId : 0L)
+                    .branchId(branchId)
+                    .entityId(String.valueOf(ticketId))
+                    .action(action)
+                    .timestamp(System.currentTimeMillis())
+                    .message(message)
+                    .build());
+        }
     }
 
     private PlatformOperationsDto.TicketSummary toTicketSummary(SupportTicket t, boolean includeReplies, boolean includeInternal) {
@@ -211,11 +230,30 @@ public class PlatformSupportService {
                             .build())
                     .toList();
         }
+        String custName = null;
+        if (bz != null && bz.getOwnerName() != null && !bz.getOwnerName().isBlank()) {
+            custName = bz.getOwnerName().trim();
+        } else if (t.getCreatedByUserId() != null) {
+            custName = userRepository.findById(t.getCreatedByUserId())
+                    .map(CafeUser::getFullName)
+                    .filter(fn -> !fn.isBlank())
+                    .orElse(null);
+        }
+        if (custName == null && bz != null && bz.getOwnerUserId() != null) {
+            custName = userRepository.findById(bz.getOwnerUserId())
+                    .map(CafeUser::getFullName)
+                    .filter(fn -> !fn.isBlank())
+                    .orElse(null);
+        }
+        if (custName == null && bz != null) {
+            custName = bz.getBusinessName();
+        }
         return PlatformOperationsDto.TicketSummary.builder()
                 .id(t.getId())
                 .ticketNumber(t.getTicketNumber())
                 .businessId(t.getBusinessId())
                 .businessName(bz != null ? bz.getBusinessName() : "—")
+                .customerName(custName != null ? custName : "—")
                 .branchId(t.getBranchId())
                 .branchName(br != null ? br.getBranchName() : null)
                 .createdByUserId(t.getCreatedByUserId())
@@ -236,14 +274,17 @@ public class PlatformSupportService {
         Page<PlatformNotification> res = (businessId != null)
                 ? notificationRepository.findByBusinessIdOrderByCreatedAtDesc(businessId, PageRequest.of(page, size))
                 : notificationRepository.findAllByOrderByCreatedAtDesc(PageRequest.of(page, size));
-        Map<Long, String> bizNames = businessRepository.findAll().stream()
+        List<CafeBusiness> allBusinesses = businessRepository.findAll();
+        Map<Long, String> bizNames = allBusinesses.stream()
                 .collect(Collectors.toMap(CafeBusiness::getId, CafeBusiness::getBusinessName, (a, b) -> a));
+        Map<Long, String> customerNames = PlatformSubscriptionService.resolveCustomerNames(allBusinesses, userRepository.findAll());
         return res.map(n -> PlatformOperationsDto.NotificationItem.builder()
                 .id(n.getId())
                 .eventCode(n.getEventCode())
                 .channel(n.getChannel())
                 .businessId(n.getBusinessId())
                 .businessName(n.getBusinessId() != null ? bizNames.getOrDefault(n.getBusinessId(), "—") : "Platform Broadcast")
+                .customerName(n.getBusinessId() != null ? customerNames.getOrDefault(n.getBusinessId(), bizNames.getOrDefault(n.getBusinessId(), "—")) : "Platform Broadcast")
                 .branchId(n.getBranchId())
                 .recipientAddress(n.getRecipientAddress())
                 .title(n.getTitle())
@@ -263,9 +304,27 @@ public class PlatformSupportService {
         if (!SecurityUtils.isPlatformUser() && !Objects.equals(n.getBusinessId(), businessId)) {
             throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Notification belongs to another business");
         }
-        n.setReadAtUtc(LocalDateTime.now(ZoneOffset.UTC));
+        if (n.getReadAtUtc() == null) {
+            n.setReadAtUtc(LocalDateTime.now(ZoneOffset.UTC));
+        }
         n.setDeliveryStatus("READ");
         notificationRepository.save(n);
+    }
+
+    @Transactional
+    public int markAllNotificationsRead() {
+        LocalDateTime nowUtc = LocalDateTime.now(ZoneOffset.UTC);
+        List<PlatformNotification> all = notificationRepository.findAll();
+        int updated = 0;
+        for (PlatformNotification n : all) {
+            if (n.getReadAtUtc() == null && !"READ".equalsIgnoreCase(n.getDeliveryStatus())) {
+                n.setReadAtUtc(nowUtc);
+                n.setDeliveryStatus("READ");
+                notificationRepository.save(n);
+                updated++;
+            }
+        }
+        return updated;
     }
 
     @Transactional

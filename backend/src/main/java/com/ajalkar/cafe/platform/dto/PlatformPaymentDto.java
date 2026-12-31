@@ -15,10 +15,10 @@ public class PlatformPaymentDto {
     @AllArgsConstructor
     public static class CreateOrderRequest {
         private Long businessId;
-        @NotNull(message = "Branch ID is required")
         private Long branchId;
         @NotNull(message = "Plan ID is required")
         private Long planId;
+        private Boolean isRenewal;
     }
 
     @Data
@@ -31,6 +31,7 @@ public class PlatformPaymentDto {
         private String gateway;
         private String gatewayOrderId;
         private String keyId;
+        private String mode;
         private long amountInPaise;
         private String currency;
         private BigDecimal baseAmount;
@@ -44,6 +45,9 @@ public class PlatformPaymentDto {
         private String planName;
         private String branchName;
         private String businessName;
+        private String customerName;
+        private String customerEmail;
+        private String customerPhone;
     }
 
     @Data
@@ -68,6 +72,100 @@ public class PlatformPaymentDto {
     }
 
     @Data
+    @NoArgsConstructor
+    @AllArgsConstructor
+    public static class ManualSubmitRequest {
+        private Long businessId;
+        private Long branchId;
+        private Long planId;
+        private Integer durationMonths;
+        private String planType;
+        private BigDecimal amount;
+        @NotBlank(message = "UTR / Transaction Reference number is required")
+        private String utrNumber;
+        private String screenshotName;
+        private String screenshotData;
+        private String notes;
+    }
+
+    @Data
+    @NoArgsConstructor
+    @AllArgsConstructor
+    public static class FailPaymentRequest {
+        @NotBlank(message = "Razorpay order ID is required")
+        private String razorpayOrderId;
+        private String razorpayPaymentId;
+        private String reason;
+    }
+
+    @Data
+    @Builder
+    @NoArgsConstructor
+    @AllArgsConstructor
+    public static class RazorpayConfigResponse {
+        private boolean enabled;
+        private String mode;
+        private String keyId;
+        private boolean hasKeySecret;
+        private boolean hasWebhookSecret;
+        private String connectionStatus;
+        private LocalDateTime lastTestedAtUtc;
+        private String lastError;
+        private LocalDateTime updatedAtUtc;
+    }
+
+    @Data
+    @NoArgsConstructor
+    @AllArgsConstructor
+    public static class RazorpayConfigUpdateRequest {
+        private Boolean enabled;
+        private String mode;
+        private String keyId;
+        private String keySecret;
+        private String webhookSecret;
+        private Boolean clearKeySecret;
+        private Boolean clearWebhookSecret;
+    }
+
+    @Data
+    @Builder
+    @NoArgsConstructor
+    @AllArgsConstructor
+    public static class RazorpayPaymentVerificationResult {
+        private boolean verified;
+        private String status;
+        private String method;
+        private String orderId;
+        private long amountInPaise;
+        private String currency;
+        private String error;
+    }
+
+    @Data
+    @Builder
+    @NoArgsConstructor
+    @AllArgsConstructor
+    public static class MySubscriptionResponse {
+        private Long subscriptionId;
+        private Long businessId;
+        private Long branchId;
+        private Long planId;
+        private String planCode;
+        private String planName;
+        private String planType;
+        private String status;
+        private LocalDateTime startsAtUtc;
+        private LocalDateTime expiresAtUtc;
+        private long daysRemaining;
+        private boolean active;
+        private String notes;
+        private String latestPaymentRef;
+        private String latestPaymentStatus;
+        private boolean razorpayEnabled;
+        private String razorpayMode;
+    }
+
+    @Data
     @Builder
     @NoArgsConstructor
     @AllArgsConstructor
@@ -76,6 +174,7 @@ public class PlatformPaymentDto {
         private String paymentRef;
         private Long businessId;
         private String businessName;
+        private String customerName;
         private Long branchId;
         private String branchName;
         private Long productId;
@@ -97,6 +196,12 @@ public class PlatformPaymentDto {
         private String currency;
         private String status;
         private String failureReason;
+        private String paymentMethod;
+        private String razorpayStatus;
+        private Boolean isRenewal;
+        private Long invoiceId;
+        private String screenshotName;
+        private String screenshotData;
         private LocalDateTime paidAtUtc;
         private LocalDateTime createdAt;
     }

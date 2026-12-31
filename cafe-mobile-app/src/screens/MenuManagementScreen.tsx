@@ -102,9 +102,9 @@ export const MenuManagementScreen: React.FC = () => {
   const [newGroupType, setNewGroupType] = useState<'single' | 'multiple'>('single');
   const [newOptionInputs, setNewOptionInputs] = useState<Record<string, { name: string; price: string }>>({});
 
-  const loadMenu = useCallback(async () => {
+  const loadMenu = useCallback(async (isManualRefresh = false) => {
     try {
-      const data = await menuService.getMenuItems(businessId, undefined, effectiveBranchId, true);
+      const data = await menuService.getMenuItems(businessId, undefined, effectiveBranchId, isManualRefresh);
       setItems(data || []);
     } catch (e) {
       console.warn('Failed to load menu items', e);
@@ -884,7 +884,7 @@ export const MenuManagementScreen: React.FC = () => {
                   error={formPrice !== '' && (isNaN(parseFloat(formPrice)) || parseFloat(formPrice) <= 0) ? "Price must be greater than 0" : (!formPrice ? "Price is required" : null)}
                   isValid={Boolean(formPrice && parseFloat(formPrice) > 0)}
                   required
-                  leftIcon="dollar-sign"
+                  leftIcon="currency-rupee"
                   containerStyle={{ flex: 1 }}
                 />
                 <ThemedValidatedInput
@@ -907,17 +907,6 @@ export const MenuManagementScreen: React.FC = () => {
                   value={formHsn}
                   onChangeText={setFormHsn}
                   leftIcon="hash"
-                  containerStyle={{ flex: 1 }}
-                />
-                <ThemedValidatedInput
-                  label="Prep Time (mins)"
-                  keyboardType="numeric"
-                  placeholder="5"
-                  value={formPrepTime}
-                  onChangeText={setFormPrepTime}
-                  error={formPrepTime !== '' && (isNaN(parseInt(formPrepTime, 10)) || parseInt(formPrepTime, 10) < 0) ? "Prep time must be 0 or more" : null}
-                  isValid={Boolean(formPrepTime && parseInt(formPrepTime, 10) >= 0)}
-                  leftIcon="clock"
                   containerStyle={{ flex: 1 }}
                 />
               </View>

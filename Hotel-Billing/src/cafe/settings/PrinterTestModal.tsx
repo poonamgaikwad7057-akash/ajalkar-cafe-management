@@ -247,7 +247,7 @@ export const PrinterTestModal: React.FC<PrinterTestModalProps> = ({
           >
             <div style={{ fontWeight: 900, fontSize: '0.96rem' }}>*** PRINTER TEST SLIP ***</div>
             <div style={{ margin: '6px 0', borderTop: '1px dashed #94A3B8' }} />
-            <div>{form.businessName || 'CAFE POS'}</div>
+            <div>{form.restaurantName || (form as any).businessName || 'CAFE POS'}</div>
             <div>STATUS: READY</div>
             <div style={{ margin: '6px 0', borderTop: '1px dashed #94A3B8' }} />
             <div>PAPER ROLL: {paperSize}</div>

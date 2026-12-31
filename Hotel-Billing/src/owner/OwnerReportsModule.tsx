@@ -14,7 +14,6 @@ import {
   FileText,
   Printer,
   Download,
-  Receipt,
   Layers,
   Menu,
   TrendingUp,
@@ -25,6 +24,7 @@ import {
   Check,
   RefreshCw,
   Eye,
+  Percent,
 } from 'lucide-react';
 import { useCafeLanguage } from '../cafe/useCafeLanguage';
 import { useToast } from '../context/ToastContext';
@@ -32,8 +32,8 @@ import { exportOwnerReportPdf } from '../utils/exportDownloadService';
 import './ownerStyles.css';
 
 type ScopeType = 'ALL' | string;
-type TimeframeType = 'today' | 'yesterday' | 'week' | 'month' | 'custom';
-type ReportTabType = 'overview' | 'expenses' | 'sales' | 'payments' | 'items' | 'branches' | 'gst';
+type TimeframeType = 'all' | 'today' | 'yesterday' | 'week' | 'month' | 'custom';
+type ReportTabType = 'overview' | 'expenses' | 'payments' | 'branches' | 'gst';
 
 interface BranchStat {
   id: number;
@@ -56,7 +56,7 @@ export const OwnerReportsModule: React.FC = () => {
   // Filters State - 100% loaded dynamically from centralized database
   const [branches, setBranches] = useState<CafeBranch[]>([]);
   const [selectedBranch, setSelectedBranch] = useState<ScopeType>('ALL');
-  const [timeframe, setTimeframe] = useState<TimeframeType>('today');
+  const [timeframe, setTimeframe] = useState<TimeframeType>('all');
   const [customStartDate, setCustomStartDate] = useState<string>(
     new Date(Date.now() - 7 * 86400000).toISOString().split('T')[0]
   );
@@ -230,9 +230,20 @@ export const OwnerReportsModule: React.FC = () => {
         taxableTurnover: Number(apiData.netTaxableSales || 0),
         cgst: Number(apiData.cgst || 0),
         sgst: Number(apiData.sgst || 0),
+        igst: Number(apiData.igst || 0),
         totalTax: Number(apiData.taxCollected || 0),
+        totalInvoicesCount: Number(apiData.totalInvoicesCount ?? apiData.totalOrders ?? 0),
+        totalKotCount: Number(apiData.totalKotCount ?? 0),
+        actualPaymentsCollected: Number(apiData.actualPaymentsCollected ?? apiData.totalGrossSales ?? 0),
         netRevenue: Number(apiData.totalGrossSales || 0),
         totalOperatingExpenses: Number(apiData.operatingExpenses || 0),
+        totalPurchaseOutflow: Number(apiData.totalPurchaseOutflow || 0),
+        estimatedBusinessNetProfit: Number(
+          apiData.estimatedBusinessNetProfit ??
+            (Number(apiData.totalGrossSales || 0) -
+              Number(apiData.operatingExpenses || 0) -
+              Number(apiData.totalPurchaseOutflow || 0))
+        ),
         netOperatingSurplus: Number(apiData.netSurplus || 0),
         hourly: (apiData.hourlyDistribution || []).map(h => ({
           label: h.timeRange,
@@ -372,9 +383,15 @@ export const OwnerReportsModule: React.FC = () => {
       taxableTurnover,
       cgst,
       sgst,
+      igst: 0,
       totalTax,
+      totalInvoicesCount: totalOrders,
+      totalKotCount: 0,
+      actualPaymentsCollected: totalGrossSales,
       netRevenue,
       totalOperatingExpenses,
+      totalPurchaseOutflow: 0,
+      estimatedBusinessNetProfit: netOperatingSurplus,
       netOperatingSurplus,
       hourly: [] as { label: string; slotTitle: string; amount: number; orders: number; pct: number; peak: boolean }[],
       channels,
@@ -402,8 +419,11 @@ export const OwnerReportsModule: React.FC = () => {
   }, [branches, reportData.expensesList]);
 
   const formatINR = (val: number) => `₹${Math.round(val || 0).toLocaleString('en-IN')}`;
+  const formatINR2 = (val: number) =>
+    `₹${Number(val || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 
   const getPeriodLabel = () => {
+    if (timeframe === 'all') return 'All Time (All Records)';
     if (timeframe === 'today') return "Today's Live Report";
     if (timeframe === 'yesterday') return "Yesterday's Performance";
     if (timeframe === 'week') return "Current Week (Last 7 Days)";
@@ -748,6 +768,7 @@ export const OwnerReportsModule: React.FC = () => {
               className="owner-filter-select"
               style={{ minWidth: '110px', padding: '6px 10px', fontSize: '0.82rem' }}
             >
+              <option value="all">{tr('All Time (All Records)')}</option>
               <option value="today">{tr('Today')}</option>
               <option value="yesterday">{tr('Yesterday')}</option>
               <option value="week">{tr('This Week')}</option>
@@ -973,7 +994,7 @@ export const OwnerReportsModule: React.FC = () => {
       {/* A. If selectedBranch === 'ALL' -> Multi-Branch Consolidated Overview      */}
       {/* B. If selectedBranch !== 'ALL' -> Detailed CafeReports component scoped    */}
       {/* ========================================================================= */}
-      {selectedBranch === 'ALL' ? (
+      {selectedBranch === 'ALL' || activeTab === 'gst' ? (
         <>
           {/* 1. SEGMENTED TAB BAR AT TOP */}
           <div className="owner-tab-bar" style={{ flexWrap: 'nowrap', gap: '4px', marginBottom: '20px' }}>
@@ -989,16 +1010,8 @@ export const OwnerReportsModule: React.FC = () => {
               className={`owner-tab-item ${activeTab === 'expenses' ? 'active' : ''}`}
               onClick={() => setActiveTab('expenses')}
             >
-              <Receipt size={15} />
+              <ReceiptIndianRupee size={15} />
               <span>{tr('Expenses')}</span>
-            </button>
-
-            <button
-              className={`owner-tab-item ${activeTab === 'sales' ? 'active' : ''}`}
-              onClick={() => setActiveTab('sales')}
-            >
-              <TrendingUp size={15} />
-              <span>{tr('Order Channels & Sales')}</span>
             </button>
 
             <button
@@ -1007,14 +1020,6 @@ export const OwnerReportsModule: React.FC = () => {
             >
               <CreditCard size={15} />
               <span>{tr('Payment Modes')}</span>
-            </button>
-
-            <button
-              className={`owner-tab-item ${activeTab === 'items' ? 'active' : ''}`}
-              onClick={() => setActiveTab('items')}
-            >
-              <Coffee size={15} />
-              <span>{tr('Star Menu Items')}</span>
             </button>
 
             <button
@@ -1029,8 +1034,8 @@ export const OwnerReportsModule: React.FC = () => {
               className={`owner-tab-item ${activeTab === 'gst' ? 'active' : ''}`}
               onClick={() => setActiveTab('gst')}
             >
-              <FileText size={15} />
-              <span>GST &amp; Tax Register</span>
+              <Percent size={15} />
+              <span>{tr('GST Tax Breakdown Report')}</span>
             </button>
           </div>
 
@@ -1076,7 +1081,7 @@ export const OwnerReportsModule: React.FC = () => {
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
                     <span style={{ fontSize: '0.80rem', fontWeight: 800, color: '#475569', letterSpacing: '0.4px', textTransform: 'uppercase' }}>{tr('GST / Tax Collected')}</span>
                     <div style={{ width: '28px', height: '28px', borderRadius: '6px', backgroundColor: '#FEE2E2', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                      <Receipt size={15} color="#DC2626" />
+                      <ReceiptIndianRupee size={15} color="#DC2626" />
                     </div>
                   </div>
                   <div style={{ fontSize: '1.55rem', fontWeight: 850, color: '#0F172A', letterSpacing: '-0.5px' }}>{formatINR(reportData.totalTax)}</div>
@@ -1288,12 +1293,6 @@ export const OwnerReportsModule: React.FC = () => {
                     <h3 style={{ fontSize: '1rem', fontWeight: 800, color: '#0F172A', margin: 0 }}>Top Selling Star Dishes Across Chain</h3>
                     <p style={{ fontSize: '0.76rem', color: '#64748B', margin: '2px 0 0 0' }}>Highest volume dishes from kitchen counters</p>
                   </div>
-                  <button
-                    onClick={() => setActiveTab('items')}
-                    style={{ background: 'transparent', border: 'none', color: '#D97706', fontSize: '0.80rem', fontWeight: 700, cursor: 'pointer' }}
-                  >
-                    View All Menu &rarr;
-                  </button>
                 </div>
                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: '14px' }}>
                   {reportData.starItems.length === 0 ? (
@@ -1331,7 +1330,7 @@ export const OwnerReportsModule: React.FC = () => {
                     <div style={{ fontSize: '1.40rem', fontWeight: 800, color: '#DC2626', marginTop: '4px' }}>{formatINR(reportData.totalOperatingExpenses)}</div>
                   </div>
                   <div style={{ width: '40px', height: '40px', borderRadius: '10px', backgroundColor: '#FEF2F2', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-                    <Receipt size={20} color="#DC2626" />
+                    <ReceiptIndianRupee size={20} color="#DC2626" />
                   </div>
                 </div>
 
@@ -1465,7 +1464,7 @@ export const OwnerReportsModule: React.FC = () => {
                       <tr>
                         <td colSpan={8} style={{ textAlign: 'center', padding: '36px 20px', color: '#64748B' }}>
                           <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '8px' }}>
-                            <Receipt size={32} style={{ color: '#94A3B8' }} />
+                            <ReceiptIndianRupee size={32} style={{ color: '#94A3B8' }} />
                             <span style={{ fontWeight: 650, fontSize: '0.96rem', color: '#334155' }}>
                               {selectedBranch === 'ALL'
                                 ? 'No operating expense vouchers recorded across any branch for this timeframe.'
@@ -1513,138 +1512,6 @@ export const OwnerReportsModule: React.FC = () => {
           </div>
           )}
 
-          {/* TAB 1: ORDER CHANNELS & SALES REVENUE */}
-          {activeTab === 'sales' && (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
-              
-              {/* Card 1: Order Channel Velocity Breakdown (Dine-In, Takeaway, Online Delivery) */}
-              <div className="owner-panel" style={{ margin: 0, padding: '22px' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px' }}>
-                  <div>
-                    <h3 className="owner-panel-title" style={{ fontSize: '1.05rem', fontWeight: 800 }}>Order Channels Velocity Distribution</h3>
-                    <p style={{ fontSize: '0.78rem', color: '#64748B', margin: '3px 0 0 0' }}>
-                      Breakdown of customer orders across Dine-In tables and Takeaway counter
-                    </p>
-                  </div>
-                  <span style={{ fontSize: '0.80rem', fontWeight: 700, color: '#059669', backgroundColor: '#ECFDF5', padding: '3px 10px', borderRadius: '12px' }}>
-                    2 Active Channels
-                  </span>
-                </div>
-
-                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '16px' }}>
-                  {reportData.channels.map((ch, idx) => (
-                    <div
-                      key={idx}
-                      style={{
-                        padding: '16px',
-                        borderRadius: '10px',
-                        backgroundColor: '#F8FAFC',
-                        border: '1px solid #E2E8F0',
-                      }}
-                    >
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                          <span style={{ width: '10px', height: '10px', borderRadius: '50%', backgroundColor: ch.color }} />
-                          <strong style={{ fontSize: '0.98rem', color: '#0F172A' }}>{ch.channel}</strong>
-                        </div>
-                        <span style={{ fontSize: '0.92rem', fontWeight: 800, color: ch.color }}>{ch.share}%</span>
-                      </div>
-
-                      <div style={{ width: '100%', height: '8px', borderRadius: '4px', backgroundColor: '#E2E8F0', overflow: 'hidden', margin: '10px 0 8px 0' }}>
-                        <div style={{ width: `${ch.share}%`, height: '100%', backgroundColor: ch.color, borderRadius: '4px' }} />
-                      </div>
-
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.86rem' }}>
-                        <span style={{ color: '#64748B' }}>{ch.orders.toLocaleString('en-IN')} settled bills</span>
-                        <strong style={{ color: '#0F172A', fontSize: '1.05rem' }}>{formatINR(ch.amount)}</strong>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-              {/* Bottom 2-Column Grid: Summary Register & Velocity / AOV */}
-              <div style={{ display: 'grid', gridTemplateColumns: '1.2fr 1fr', gap: '20px' }}>
-                
-                {/* Panel A: Consolidated Revenue & Sales Summary Register (Clean Responsive List, NO Scrollbar) */}
-                <div className="owner-panel" style={{ margin: 0, padding: '22px' }}>
-                  <div className="owner-panel-header" style={{ padding: 0, border: 'none', marginBottom: '16px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                    <div>
-                      <h3 className="owner-panel-title" style={{ fontSize: '1.10rem', fontWeight: 800 }}>Consolidated Revenue Register</h3>
-                      <p style={{ fontSize: '0.82rem', color: '#64748B', margin: '2px 0 0 0' }}>Sales turnover, discounts &amp; tax reconciliation</p>
-                    </div>
-                    <span style={{ fontSize: '0.84rem', fontWeight: 700, color: '#64748B' }}>INR (₹)</span>
-                  </div>
-
-                  <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '12px 14px', borderRadius: '8px', backgroundColor: '#FFFFFF', border: '1px solid #E2E8F0' }}>
-                      <span style={{ fontWeight: 650, color: '#334155', fontSize: '0.94rem' }}>Gross Sales Turnover</span>
-                      <strong style={{ fontSize: '1.10rem', color: '#0F172A' }}>{formatINR(reportData.totalGrossSales)}</strong>
-                    </div>
-
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '10px 14px' }}>
-                      <span style={{ color: '#64748B', fontSize: '0.90rem' }}>Less: Promo Discounts &amp; Coupons</span>
-                      <strong style={{ color: '#DC2626', fontSize: '0.98rem' }}>&minus; {formatINR(reportData.totalDiscounts)}</strong>
-                    </div>
-
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '12px 14px', borderRadius: '8px', backgroundColor: '#F8FAFC', border: '1px solid #E2E8F0' }}>
-                      <span style={{ fontWeight: 750, color: '#0F172A', fontSize: '0.95rem' }}>Net Taxable Turnover</span>
-                      <strong style={{ fontSize: '1.12rem', color: '#0F172A' }}>{formatINR(reportData.taxableTurnover)}</strong>
-                    </div>
-
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '8px 14px' }}>
-                      <span style={{ color: '#475569', fontSize: '0.88rem' }}>Central GST (CGST @ 2.5%)</span>
-                      <strong style={{ color: '#2563EB', fontSize: '0.94rem' }}>+ {formatINR(reportData.cgst)}</strong>
-                    </div>
-
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '8px 14px' }}>
-                      <span style={{ color: '#475569', fontSize: '0.88rem' }}>State GST (SGST @ 2.5%)</span>
-                      <strong style={{ color: '#7C3AED', fontSize: '0.94rem' }}>+ {formatINR(reportData.sgst)}</strong>
-                    </div>
-
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '14px 16px', borderRadius: '8px', backgroundColor: '#EFF6FF', border: '1.5px solid #BFDBFE', marginTop: '4px' }}>
-                      <div>
-                        <div style={{ fontWeight: 800, color: '#1E3A8A', fontSize: '1rem' }}>Net Total Billed to Customers</div>
-                        <div style={{ fontSize: '0.78rem', color: '#3B82F6', marginTop: '2px' }}>Gross revenue inclusive of 5% GST</div>
-                      </div>
-                      <strong style={{ fontSize: '1.25rem', color: '#1E3A8A', fontWeight: 900 }}>{formatINR(reportData.netRevenue)}</strong>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Panel B: Sales Velocity & Average Ticket Size */}
-                <div className="owner-panel" style={{ padding: '22px', margin: 0 }}>
-                  <div className="owner-panel-header" style={{ padding: 0, border: 'none', marginBottom: '16px' }}>
-                    <h3 className="owner-panel-title" style={{ fontSize: '1.10rem', fontWeight: 800 }}>Sales Velocity &amp; Average Ticket Size</h3>
-                    <p style={{ fontSize: '0.82rem', color: '#64748B', margin: '2px 0 0 0' }}>Order frequency and counter billing volume</p>
-                  </div>
-
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '14px', marginBottom: '20px' }}>
-                    <div style={{ background: '#F8FAFC', padding: '18px', borderRadius: '10px', border: '1px solid #E2E8F0' }}>
-                      <div style={{ fontSize: '0.80rem', color: '#64748B', fontWeight: 700, textTransform: 'uppercase' }}>Bills Billed</div>
-                      <div style={{ fontSize: '1.65rem', fontWeight: 850, color: '#0F172A', marginTop: '6px' }}>
-                        {reportData.totalOrders.toLocaleString('en-IN')}
-                      </div>
-                      <div style={{ fontSize: '0.78rem', color: '#059669', marginTop: '4px', fontWeight: 650 }}>Settled across outlets</div>
-                    </div>
-
-                    <div style={{ background: '#F8FAFC', padding: '18px', borderRadius: '10px', border: '1px solid #E2E8F0' }}>
-                      <div style={{ fontSize: '0.80rem', color: '#64748B', fontWeight: 700, textTransform: 'uppercase' }}>Avg Spend / Bill</div>
-                      <div style={{ fontSize: '1.65rem', fontWeight: 850, color: '#D97706', marginTop: '6px' }}>
-                        {formatINR(reportData.avgOrderValue)}
-                      </div>
-                      <div style={{ fontSize: '0.78rem', color: '#64748B', marginTop: '4px' }}>Average Order Value (AOV)</div>
-                    </div>
-                  </div>
-
-                  <div style={{ background: '#FAFBFD', padding: '16px', borderRadius: '8px', border: '1px solid #E2E8F0', fontSize: '0.86rem', color: '#475569', lineHeight: '1.6' }}>
-                    <strong style={{ color: '#0F172A' }}>Channel Insight:</strong> Dine-In generates the largest ticket volume ({reportData.channels[0]?.share}%), followed by Takeaway counter pickups ({reportData.channels[1]?.share}%). To see detailed kitchen KOT tickets for an individual branch, switch the <strong>Branch</strong> dropdown at the top.
-                  </div>
-                </div>
-              </div>
-            </div>
-          )}
-
           {/* TAB 2: PAYMENT MODES */}
           {activeTab === 'payments' && (
             <div className="owner-panel" style={{ margin: 0 }}>
@@ -1675,49 +1542,6 @@ export const OwnerReportsModule: React.FC = () => {
                         <td style={{ textAlign: 'right', fontWeight: 750, fontSize: '1.02rem', color: '#0F172A' }}>{formatINR(p.amount)}</td>
                         <td style={{ textAlign: 'right', fontSize: '0.96rem', fontWeight: 600 }}>{p.count.toLocaleString('en-IN')}</td>
                         <td style={{ textAlign: 'right', fontWeight: 750, color: p.color, fontSize: '1.02rem' }}>{p.share}%</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          )}
-
-          {/* TAB 3: STAR MENU ITEMS */}
-          {activeTab === 'items' && (
-            <div className="owner-panel" style={{ margin: 0 }}>
-              <div className="owner-panel-header" style={{ padding: '18px 24px' }}>
-                <h3 className="owner-panel-title" style={{ fontSize: '1.15rem', fontWeight: 800 }}>Top-Selling Star Items Across Chain</h3>
-                <span style={{ fontSize: '0.86rem', color: '#64748B', fontWeight: 600 }}>Ranked by Revenue</span>
-              </div>
-
-              <div className="owner-table-wrapper">
-                <table className="owner-table">
-                  <thead>
-                    <tr>
-                      <th style={{ fontSize: '0.86rem' }}>Rank</th>
-                      <th style={{ fontSize: '0.86rem' }}>Menu Item Name</th>
-                      <th style={{ fontSize: '0.86rem' }}>Category</th>
-                      <th style={{ textAlign: 'right', fontSize: '0.86rem' }}>Units Sold</th>
-                      <th style={{ textAlign: 'right', fontSize: '0.86rem' }}>Unit Price</th>
-                      <th style={{ textAlign: 'right', fontSize: '0.86rem' }}>Total Turnover (₹)</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {reportData.starItems.map((it, idx) => (
-                      <tr key={idx}>
-                        <td style={{ fontWeight: 800, color: '#94A3B8', fontSize: '0.94rem' }}>#{idx + 1}</td>
-                        <td style={{ fontWeight: 750, color: '#0F172A', fontSize: '0.98rem' }}>{it.name}</td>
-                        <td>
-                          <span style={{ background: '#F1F5F9', padding: '4px 10px', borderRadius: '6px', fontSize: '0.84rem', fontWeight: 650, color: '#334155' }}>
-                            {it.category}
-                          </span>
-                        </td>
-                        <td style={{ textAlign: 'right', fontWeight: 650, fontSize: '0.96rem' }}>{it.units} units</td>
-                        <td style={{ textAlign: 'right', fontSize: '0.96rem', color: '#475569' }}>{formatINR(it.price)}</td>
-                        <td style={{ textAlign: 'right', fontWeight: 800, color: '#0F172A', fontSize: '1.05rem' }}>
-                          {formatINR(it.revenue)}
-                        </td>
                       </tr>
                     ))}
                   </tbody>
@@ -1808,51 +1632,218 @@ export const OwnerReportsModule: React.FC = () => {
             </div>
           )}
 
-          {/* TAB 5: GST REGISTER */}
+          {/* TAB 5: GST TAX BREAKDOWN REPORT */}
           {activeTab === 'gst' && (
-            <div className="owner-panel" style={{ margin: 0 }}>
-              <div className="owner-panel-header" style={{ padding: '18px 24px' }}>
-                <h3 className="owner-panel-title" style={{ fontSize: '1.15rem', fontWeight: 800 }}>Consolidated GST &amp; Tax Liability Register</h3>
-                <span style={{ fontSize: '0.86rem', color: '#64748B', fontWeight: 600 }}>SAC: 996331 (Restaurant Services)</span>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
+              {/* Top 4 Summary Cards */}
+              <div
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))',
+                  gap: '16px',
+                }}
+              >
+                <div
+                  style={{
+                    backgroundColor: '#FFFFFF',
+                    borderRadius: '12px',
+                    padding: '18px 20px',
+                    border: '1px solid #E2E8F0',
+                    boxShadow: '0 2px 6px rgba(15, 23, 42, 0.03)',
+                  }}
+                >
+                  <div style={{ fontSize: '0.80rem', fontWeight: 600, color: '#64748B', marginBottom: '8px' }}>
+                    {tr('Taxable Turnover')}
+                  </div>
+                  <div style={{ fontSize: '1.45rem', fontWeight: 800, color: '#0D9488', letterSpacing: '-0.4px' }}>
+                    {formatINR2(reportData.taxableTurnover)}
+                  </div>
+                </div>
+
+                <div
+                  style={{
+                    backgroundColor: '#FFFFFF',
+                    borderRadius: '12px',
+                    padding: '18px 20px',
+                    border: '1px solid #E2E8F0',
+                    boxShadow: '0 2px 6px rgba(15, 23, 42, 0.03)',
+                  }}
+                >
+                  <div style={{ fontSize: '0.80rem', fontWeight: 600, color: '#64748B', marginBottom: '8px' }}>
+                    {tr('Central GST (CGST @ 2.5%)')}
+                  </div>
+                  <div style={{ fontSize: '1.45rem', fontWeight: 800, color: '#2563EB', letterSpacing: '-0.4px' }}>
+                    {formatINR2(reportData.cgst)}
+                  </div>
+                </div>
+
+                <div
+                  style={{
+                    backgroundColor: '#FFFFFF',
+                    borderRadius: '12px',
+                    padding: '18px 20px',
+                    border: '1px solid #E2E8F0',
+                    boxShadow: '0 2px 6px rgba(15, 23, 42, 0.03)',
+                  }}
+                >
+                  <div style={{ fontSize: '0.80rem', fontWeight: 600, color: '#64748B', marginBottom: '8px' }}>
+                    {tr('State GST (SGST @ 2.5%)')}
+                  </div>
+                  <div style={{ fontSize: '1.45rem', fontWeight: 800, color: '#16A34A', letterSpacing: '-0.4px' }}>
+                    {formatINR2(reportData.sgst)}
+                  </div>
+                </div>
+
+                <div
+                  style={{
+                    backgroundColor: '#FFFFFF',
+                    borderRadius: '12px',
+                    padding: '18px 20px',
+                    border: '1px solid #E2E8F0',
+                    boxShadow: '0 2px 6px rgba(15, 23, 42, 0.03)',
+                  }}
+                >
+                  <div style={{ fontSize: '0.80rem', fontWeight: 600, color: '#64748B', marginBottom: '8px' }}>
+                    {tr('Total GST Payable')}
+                  </div>
+                  <div style={{ fontSize: '1.45rem', fontWeight: 800, color: '#D97706', letterSpacing: '-0.4px' }}>
+                    {formatINR2(reportData.totalTax)}
+                  </div>
+                </div>
               </div>
 
-              <div className="owner-table-wrapper">
-                <table className="owner-table">
-                  <thead>
-                    <tr>
-                      <th style={{ fontSize: '0.86rem' }}>Tax Component</th>
-                      <th style={{ fontSize: '0.86rem' }}>Applicable Rate</th>
-                      <th style={{ textAlign: 'right', fontSize: '0.86rem' }}>Taxable Base Turnover</th>
-                      <th style={{ textAlign: 'right', fontSize: '0.86rem' }}>Tax Liability (INR)</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    <tr>
-                      <td style={{ fontWeight: 750, fontSize: '0.98rem' }}>Central GST (CGST)</td>
-                      <td style={{ fontSize: '0.95rem' }}>2.50%</td>
-                      <td style={{ textAlign: 'right', fontSize: '0.98rem' }}>{formatINR(reportData.taxableTurnover)}</td>
-                      <td style={{ textAlign: 'right', fontWeight: 750, color: '#2563EB', fontSize: '1.05rem' }}>
-                        {formatINR(reportData.cgst)}
-                      </td>
-                    </tr>
-                    <tr>
-                      <td style={{ fontWeight: 750, fontSize: '0.98rem' }}>State GST (SGST)</td>
-                      <td style={{ fontSize: '0.95rem' }}>2.50%</td>
-                      <td style={{ textAlign: 'right', fontSize: '0.98rem' }}>{formatINR(reportData.taxableTurnover)}</td>
-                      <td style={{ textAlign: 'right', fontWeight: 750, color: '#7C3AED', fontSize: '1.05rem' }}>
-                        {formatINR(reportData.sgst)}
-                      </td>
-                    </tr>
-                    <tr style={{ background: '#F8FAFC', fontWeight: 800 }}>
-                      <td style={{ color: '#0F172A', fontSize: '1rem' }}>Total Tax Liability (CGST + SGST)</td>
-                      <td style={{ fontSize: '0.95rem' }}>5.00% Combined</td>
-                      <td style={{ textAlign: 'right', fontSize: '1.02rem' }}>{formatINR(reportData.taxableTurnover)}</td>
-                      <td style={{ textAlign: 'right', color: '#059669', fontSize: '1.15rem', fontWeight: 850 }}>
-                        {formatINR(reportData.totalTax)}
-                      </td>
-                    </tr>
-                  </tbody>
-                </table>
+              {/* GST Tax Reconciliation Statement */}
+              <div className="owner-panel" style={{ margin: 0, overflow: 'hidden' }}>
+                <div
+                  className="owner-panel-header"
+                  style={{
+                    padding: '18px 24px',
+                    flexDirection: 'column',
+                    alignItems: 'flex-start',
+                    gap: '4px',
+                  }}
+                >
+                  <h3 className="owner-panel-title" style={{ fontSize: '1.05rem', fontWeight: 800, color: '#0F172A' }}>
+                    {tr('GST Tax Reconciliation Statement')}
+                  </h3>
+                  <div style={{ fontSize: '0.80rem', color: '#64748B', fontWeight: 500 }}>
+                    {tr('Target Scope')}:{' '}
+                    <strong style={{ color: '#334155', fontWeight: 700 }}>
+                      {selectedBranch === 'ALL' ? tr('All Branches Consolidated') : currentBranchName}
+                    </strong>
+                  </div>
+                </div>
+
+                <div style={{ padding: '10px 24px 20px 24px' }}>
+                  {[
+                    {
+                      label: tr('Total Invoices Count'),
+                      value: `${reportData.totalInvoicesCount.toLocaleString('en-IN')} bills`,
+                      color: '#0F172A',
+                      weight: 700,
+                    },
+                    {
+                      label: tr('Total Kitchen Orders (KOT)'),
+                      value: `${reportData.totalKotCount.toLocaleString('en-IN')} tickets`,
+                      color: '#0F172A',
+                      weight: 700,
+                    },
+                    {
+                      label: tr('Taxable Turnover (Food & Cafe)'),
+                      value: formatINR2(reportData.taxableTurnover),
+                      color: '#0F172A',
+                      weight: 600,
+                    },
+                    {
+                      label: tr('Central GST (CGST)'),
+                      value: formatINR2(reportData.cgst),
+                      color: '#2563EB',
+                      weight: 700,
+                    },
+                    {
+                      label: tr('State GST (SGST)'),
+                      value: formatINR2(reportData.sgst),
+                      color: '#0D9488',
+                      weight: 700,
+                    },
+                    {
+                      label: tr('Integrated GST (IGST)'),
+                      value: formatINR2(reportData.igst),
+                      color: '#9333EA',
+                      weight: 700,
+                    },
+                    {
+                      label: tr('Total Gross Billing'),
+                      value: formatINR2(reportData.totalGrossSales),
+                      color: '#0F172A',
+                      weight: 800,
+                      labelWeight: 700,
+                      topBorder: true,
+                    },
+                    {
+                      label: tr('Actual Payments Collected'),
+                      value: formatINR2(reportData.actualPaymentsCollected),
+                      color: '#16A34A',
+                      weight: 700,
+                    },
+                    {
+                      label: tr('Total Expenses'),
+                      value: formatINR2(reportData.totalOperatingExpenses),
+                      color: '#DC2626',
+                      weight: 700,
+                    },
+                    {
+                      label: tr('Total Purchase Outflow'),
+                      value: formatINR2(reportData.totalPurchaseOutflow),
+                      color: '#DC2626',
+                      weight: 700,
+                      noBottomBorder: true,
+                    },
+                  ].map((row, idx) => (
+                    <div
+                      key={idx}
+                      style={{
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        padding: '13px 4px',
+                        borderTop: row.topBorder ? '1px solid #E2E8F0' : 'none',
+                        borderBottom: row.noBottomBorder ? 'none' : '1px solid #F1F5F9',
+                        fontSize: '0.90rem',
+                      }}
+                    >
+                      <span
+                        style={{
+                          color: row.labelWeight ? '#0F172A' : '#475569',
+                          fontWeight: row.labelWeight || 500,
+                        }}
+                      >
+                        {row.label}
+                      </span>
+                      <span style={{ color: row.color, fontWeight: row.weight }}>{row.value}</span>
+                    </div>
+                  ))}
+
+                  <div
+                    style={{
+                      marginTop: '8px',
+                      backgroundColor: '#FEF3C7',
+                      border: '1px solid #FDE68A',
+                      borderRadius: '8px',
+                      padding: '14px 16px',
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                    }}
+                  >
+                    <span style={{ fontSize: '0.95rem', fontWeight: 800, color: '#92400E' }}>
+                      {tr('Estimated Business Net Profit')}
+                    </span>
+                    <span style={{ fontSize: '1.08rem', fontWeight: 850, color: '#92400E' }}>
+                      {formatINR2(reportData.estimatedBusinessNetProfit)}
+                    </span>
+                  </div>
+                </div>
               </div>
             </div>
           )}

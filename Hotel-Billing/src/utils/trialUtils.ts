@@ -120,14 +120,19 @@ export const getTrialInfo = (businessId?: number | null, userCreatedAt?: string)
   const isLifetime = planType === 'LIFETIME' && subStatus === 'ACTIVE';
 
   const isExpired = ent
-    ? !ent.operationalAccessAllowed && ['EXPIRED', 'PENDING', 'NONE', 'CANCELLED', 'SUSPENDED'].includes(subStatus)
+    ? !ent.operationalAccessAllowed && ['EXPIRED', 'CANCELLED', 'SUSPENDED'].includes(subStatus)
     : false;
-  const isExpiringSoon = !isLifetime && (isExpired || daysRemaining <= EXPIRING_SOON_THRESHOLD);
+  const isExpiringSoon =
+    !isLifetime &&
+    ['ACTIVE', 'TRIAL', 'EXPIRED'].includes(subStatus) &&
+    daysRemaining <= EXPIRING_SOON_THRESHOLD;
+
+  const cleanPlanName = ent?.planName ? ent.planName.replace(/\s*\(Per Branch\)/gi, '').trim() : undefined;
 
   const formattedStatus = isLifetime
-    ? `${ent?.planName || 'Lifetime Plan'} • Active`
+    ? `${cleanPlanName || 'Lifetime Plan'} • Active`
     : subStatus === 'ACTIVE'
-      ? `${ent?.planName || 'Active Plan'} • ${daysRemaining} Days Left`
+      ? `${cleanPlanName || 'Active Plan'} • ${daysRemaining} Days Left`
       : subStatus === 'TRIAL'
         ? `${TOTAL_TRIAL_DAYS} Days Free Trial • ${daysRemaining} Days Left`
         : `${subStatus} • Renewal Required`;
@@ -139,7 +144,7 @@ export const getTrialInfo = (businessId?: number | null, userCreatedAt?: string)
     isExpired,
     subscriptionStatus: subStatus,
     planType,
-    planName: ent?.planName || undefined,
+    planName: cleanPlanName,
     operationalAccessAllowed: ent ? ent.operationalAccessAllowed : true,
     blockReason: ent?.blockReason,
     formattedStatus,

@@ -45,6 +45,30 @@ public class PlatformBranchService {
     private final PlatformBusinessService businessService;
     private final AuditLogService auditLogService;
     private final PlatformNotificationService notificationService;
+    private final LoginSessionRepository loginSessionRepository;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.ajalkar.cafe.service.CafeRealTimeSyncService realTimeSyncService;
+
+    private void publishSync(String eventType, Long businessId, Long branchId, String entityId, String action, String message) {
+        publishSync(eventType, businessId, branchId, entityId, action, message, null, null);
+    }
+
+    private void publishSync(String eventType, Long businessId, Long branchId, String entityId, String action, String message, String branchName, Object payload) {
+        if (realTimeSyncService != null) {
+            realTimeSyncService.publishAfterCommit(com.ajalkar.cafe.dto.RealTimeEventDto.builder()
+                    .eventType(eventType)
+                    .businessId(businessId)
+                    .branchId(branchId)
+                    .branchName(branchName)
+                    .entityId(entityId)
+                    .action(action)
+                    .timestamp(System.currentTimeMillis())
+                    .message(message)
+                    .payload(payload)
+                    .build());
+        }
+    }
 
     @Transactional(readOnly = true)
     public Page<PlatformBranchDto.BranchSummary> listBranches(Long businessId, String search, String status, int page, int size) {
@@ -197,66 +221,7 @@ public class PlatformBranchService {
                 .updatedBy(actorId)
                 .build());
 
-        // Provision branch-level subscription (PENDING if no plan or paid plan pending payment unless Super Admin activates)
-        LocalDateTime nowUtc = LocalDateTime.now(ZoneOffset.UTC);
-        if (plan != null) {
-            boolean isTrial = "TRIAL".equalsIgnoreCase(plan.getPlanType());
-            String subStatus = isTrial ? "TRIAL" : "ACTIVE";
-            LocalDateTime expiresAt = businessService.resolveExpiry(plan, nowUtc);
-            Subscription sub = subscriptionRepository.save(Subscription.builder()
-                    .businessId(biz.getId())
-                    .branchId(branch.getId())
-                    .productId(cafeProduct.getId())
-                    .planId(plan.getId())
-                    .planType(plan.getPlanType())
-                    .status(subStatus)
-                    .startsAtUtc(nowUtc)
-                    .expiresAtUtc(expiresAt)
-                    .trialUsed(isTrial)
-                    .active(true)
-                    .createdBy(actorId)
-                    .updatedBy(actorId)
-                    .build());
-            subscriptionHistoryRepository.save(SubscriptionHistory.builder()
-                    .subscriptionId(sub.getId())
-                    .businessId(biz.getId())
-                    .branchId(branch.getId())
-                    .action(isTrial ? "TRIAL_STARTED" : "ACTIVATED")
-                    .newPlanId(plan.getId())
-                    .newStatus(subStatus)
-                    .notes("Branch subscription provisioned at branch creation")
-                    .performedBy(actorId)
-                    .build());
-        } else {
-            // Default to PENDING paid yearly plan — requires payment or manual Super Admin activation before POS access
-            SubscriptionPlan defaultPaidPlan = planRepository.findByCode("CAFE_YEARLY")
-                    .orElseGet(() -> planRepository.findAll().get(0));
-            Subscription sub = subscriptionRepository.save(Subscription.builder()
-                    .businessId(biz.getId())
-                    .branchId(branch.getId())
-                    .productId(cafeProduct.getId())
-                    .planId(defaultPaidPlan.getId())
-                    .planType(defaultPaidPlan.getPlanType())
-                    .status("PENDING")
-                    .startsAtUtc(nowUtc)
-                    .expiresAtUtc(nowUtc)
-                    .trialUsed(false)
-                    .active(true)
-                    .notes("Awaiting branch subscription payment or Super Admin activation")
-                    .createdBy(actorId)
-                    .updatedBy(actorId)
-                    .build());
-            subscriptionHistoryRepository.save(SubscriptionHistory.builder()
-                    .subscriptionId(sub.getId())
-                    .businessId(biz.getId())
-                    .branchId(branch.getId())
-                    .action("CREATED")
-                    .newPlanId(defaultPaidPlan.getId())
-                    .newStatus("PENDING")
-                    .notes("New branch created with PENDING subscription (no free access)")
-                    .performedBy(actorId)
-                    .build());
-        }
+        // Sub-branches share the Admin Owner's single business plan/trial; do not create a separate branch subscription.
 
         auditLogService.record("BRANCH", "BRANCH_CREATED", "CAFE_BRANCH", String.valueOf(branch.getId()),
                 biz.getId(), branch.getId(), "CAFE", null,
@@ -266,6 +231,9 @@ public class PlatformBranchService {
                 biz.getEmail(), "New Branch Added",
                 "Branch '" + branch.getBranchName() + "' was added to '" + biz.getBusinessName() + "'.",
                 Map.of("branchName", branch.getBranchName(), "businessName", biz.getBusinessName()));
+
+        publishSync("BRANCH_UPDATED", biz.getId(), branch.getId(), String.valueOf(branch.getId()), "CREATE",
+                "Branch created: " + branch.getBranchName());
 
         Map<Long, SubscriptionPlan> planMap = planRepository.findAll().stream()
                 .collect(Collectors.toMap(SubscriptionPlan::getId, p -> p, (a, b) -> a));
@@ -303,6 +271,9 @@ public class PlatformBranchService {
         auditLogService.record("BRANCH", "BRANCH_UPDATED", "CAFE_BRANCH", String.valueOf(id),
                 branch.getBusinessId(), id, "CAFE", null, branch.getBranchName(), "SUCCESS");
 
+        publishSync("BRANCH_UPDATED", branch.getBusinessId(), id, String.valueOf(id), "UPDATE",
+                "Branch updated: " + branch.getBranchName());
+
         String bizName = businessRepository.findById(branch.getBusinessId()).map(CafeBusiness::getBusinessName).orElse("Business");
         Map<Long, SubscriptionPlan> planMap = planRepository.findAll().stream()
                 .collect(Collectors.toMap(SubscriptionPlan::getId, p -> p, (a, b) -> a));
@@ -326,12 +297,31 @@ public class PlatformBranchService {
         final Long updatedBranchId = branch.getId();
 
         boolean isActive = "ACTIVE".equals(nextStatus);
+        CafeBusiness bizEntity = businessRepository.findById(branch.getBusinessId()).orElse(null);
+        boolean isMultiBiz = bizEntity != null && "MULTIPLE".equalsIgnoreCase(bizEntity.getBusinessType());
+        LocalDateTime nowUtc = LocalDateTime.now(ZoneOffset.UTC);
+
         userRepository.findByBusinessId(branch.getBusinessId()).stream()
-                .filter(u -> updatedBranchId.equals(u.getBranchId()))
-                .filter(u -> "BRANCH".equalsIgnoreCase(u.getUserScope()))
+                .filter(u -> updatedBranchId.equals(u.getBranchId())
+                        || (!isMultiBiz && u.getBranchId() == null))
+                .filter(u -> {
+                    String r = u.getRole() != null ? u.getRole().toUpperCase().trim() : "";
+                    boolean isCentralMultiOwner = isMultiBiz
+                            && !"BRANCH".equalsIgnoreCase(u.getUserScope())
+                            && ("ADMIN".equals(r) || "OWNER".equals(r) || "ADMIN_OWNER".equals(r)
+                            || "BUSINESS_OWNER".equals(r) || "SUPER_ADMIN".equals(r));
+                    return !isCentralMultiOwner;
+                })
                 .forEach(u -> {
                     u.setActive(isActive);
                     userRepository.save(u);
+                    if (!isActive) {
+                        loginSessionRepository.findByUserIdAndLoginStatus(u.getId(), "SUCCESS").forEach(s -> {
+                            s.setLoginStatus("REVOKED");
+                            s.setRevokedAtUtc(nowUtc);
+                            loginSessionRepository.save(s);
+                        });
+                    }
                 });
 
         if ("SUSPENDED".equals(nextStatus)) {
@@ -342,6 +332,11 @@ public class PlatformBranchService {
 
         auditLogService.record("BRANCH", "BRANCH_STATUS_CHANGED", "CAFE_BRANCH", String.valueOf(id),
                 branch.getBusinessId(), id, "CAFE", oldStatus, nextStatus, "SUCCESS");
+
+        publishSync("BRANCH_STATUS_CHANGED", branch.getBusinessId(), id, String.valueOf(id), "STATUS_CHANGE",
+                "Branch '" + branch.getBranchName() + "' status changed to " + nextStatus,
+                branch.getBranchName(),
+                Map.of("id", id, "branchId", id, "branchName", branch.getBranchName(), "status", nextStatus));
 
         String bizName = businessRepository.findById(branch.getBusinessId()).map(CafeBusiness::getBusinessName).orElse("Business");
         Map<Long, SubscriptionPlan> planMap = planRepository.findAll().stream()

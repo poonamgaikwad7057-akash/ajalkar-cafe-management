@@ -428,14 +428,10 @@ public class CafeDailyBackupReportTest {
         byte[] pdfBytes = pdfGenerator.generatePdfReport(sample);
         byte[] xlsxBytes = excelGenerator.generateExcelReport(sample);
 
-        // Target paths
-        String artifactDir = "C:\\Users\\om bharat more\\.gemini\\antigravity\\brain\\ee46ad66-15f3-4798-aa7e-c6b150dee515";
-        String workspaceDir = "C:\\Users\\om bharat more\\Desktop\\CAFE";
+        // Target paths (OS/user portable temporary directory)
+        String tempDir = System.getProperty("java.io.tmpdir");
 
-        java.nio.file.Files.write(java.nio.file.Paths.get(workspaceDir, "Daily_Backup_Report_Sample.pdf"), pdfBytes);
-        java.nio.file.Files.write(java.nio.file.Paths.get(workspaceDir, "Daily_Backup_Report_Sample.xlsx"), xlsxBytes);
-
-        java.nio.file.Files.write(java.nio.file.Paths.get(artifactDir, "Daily_Backup_Report_Sample.pdf"), pdfBytes);
-        java.nio.file.Files.write(java.nio.file.Paths.get(artifactDir, "Daily_Backup_Report_Sample.xlsx"), xlsxBytes);
+        java.nio.file.Files.write(java.nio.file.Paths.get(tempDir, "Daily_Backup_Report_Sample.pdf"), pdfBytes);
+        java.nio.file.Files.write(java.nio.file.Paths.get(tempDir, "Daily_Backup_Report_Sample.xlsx"), xlsxBytes);
     }
 }

@@ -3,6 +3,7 @@ package com.ajalkar.cafe.platform;
 import com.ajalkar.cafe.entity.CafeBranch;
 import com.ajalkar.cafe.entity.CafeBusiness;
 import com.ajalkar.cafe.entity.CafeUser;
+import com.ajalkar.cafe.platform.dto.PlatformPaymentDto;
 import com.ajalkar.cafe.platform.entity.*;
 import com.ajalkar.cafe.platform.repository.*;
 import com.ajalkar.cafe.platform.service.RazorpayClientService;
@@ -154,10 +155,15 @@ class SuperAdminSubscriptionPaymentIntegrationTest {
                 .andExpect(status().isOk()).andReturn();
         ownerToken = objectMapper.readTree(ownerLogin.getResponse().getContentAsString()).get("token").asText();
 
-        // Spy Razorpay credentials & external HTTP order creation while keeping REAL HMAC crypto verification intact
+        // Spy Razorpay credentials & external HTTP order/payment API while keeping REAL HMAC crypto verification intact
+        doReturn(true).when(razorpayClientService).isEnabled();
+        doReturn("TEST").when(razorpayClientService).getMode();
         doReturn("rzp_test_key_123").when(razorpayClientService).getKeyId();
         doReturn(TEST_KEY_SECRET).when(razorpayClientService).getKeySecret();
         doReturn(TEST_WEBHOOK_SECRET).when(razorpayClientService).getWebhookSecret();
+        doReturn(PlatformPaymentDto.RazorpayPaymentVerificationResult.builder()
+                .verified(true).status("captured").method("upi").currency("INR").build())
+                .when(razorpayClientService).fetchAndVerifyPayment(anyString(), anyString(), anyLong());
     }
 
     @Test
@@ -225,10 +231,9 @@ class SuperAdminSubscriptionPaymentIntegrationTest {
                                 "razorpaySignature", validSig
                         ))))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.payment.status").value("SUCCESS"))
-                .andExpect(jsonPath("$.data.invoice.invoiceNumber", org.hamcrest.Matchers.startsWith("SA-INV-")));
+                .andExpect(jsonPath("$.data.payment.status").value("PENDING"));
 
-        // 4. Duplicate webhook replay for same order is idempotent
+        // 4. Duplicate/delayed webhook replay NEVER auto-approves; stays PENDING awaiting Super Admin!
         String webhookBody = objectMapper.writeValueAsString(Map.of(
                 "event", "payment.captured",
                 "payload", Map.of("payment", Map.of("entity", Map.of(
@@ -250,6 +255,18 @@ class SuperAdminSubscriptionPaymentIntegrationTest {
                         .content(webhookBody))
                 .andExpect(status().isOk());
 
+        // Still blocked until Super Admin explicitly clicks Approve
+        mockMvc.perform(get("/api/cafe/orders")
+                        .header("Authorization", "Bearer " + ownerToken))
+                .andExpect(status().isPaymentRequired());
+
+        // 4b. Super Admin approves payment -> becomes SUCCESS + GST Invoice generated + operational access restored!
+        mockMvc.perform(post("/api/superadmin/payments/" + payment2Id + "/approve")
+                        .header("Authorization", "Bearer " + saToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.payment.status").value("SUCCESS"))
+                .andExpect(jsonPath("$.data.invoice.invoiceNumber", org.hamcrest.Matchers.startsWith("SA-INV-")));
+
         assertEquals(1, invoiceRepository.findAll().stream()
                 .filter(i -> payment2Id.equals(i.getPaymentId())).count());
 
@@ -267,7 +284,7 @@ class SuperAdminSubscriptionPaymentIntegrationTest {
                         .header("Authorization", "Bearer " + ownerToken))
                 .andExpect(status().isOk());
 
-        // 7. Partial refund via Super Admin
+        // 7. Partial refund via Super Admin, then Cancel Subscription -> auto-refunds remaining paid amount via Razorpay!
         doReturn("rfnd_test_" + bizId).when(razorpayClientService)
                 .createRefund(eq(payment2GatewayId), org.mockito.ArgumentMatchers.any(BigDecimal.class), anyString());
         mockMvc.perform(post("/api/superadmin/payments/" + payment2Id + "/refund")
@@ -279,6 +296,44 @@ class SuperAdminSubscriptionPaymentIntegrationTest {
                         ))))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.payment.status").value("PARTIALLY_REFUNDED"));
+
+        mockMvc.perform(post("/api/superadmin/subscriptions/" + subId + "/cancel")
+                        .header("Authorization", "Bearer " + saToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("notes", "Cancelled by Super Admin"))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.status").value("CANCELLED"))
+                .andExpect(jsonPath("$.data.latestPaymentStatus").value("REFUNDED"));
+
+        // 7b. Rejecting a captured pending Razorpay payment automatically issues full Razorpay refund
+        String order3Id = "order_rej_" + bizId;
+        String payment3GatewayId = "pay_rej_" + bizId;
+        doReturn(order3Id).when(razorpayClientService).createOrder(anyLong(), anyString(), anyString(), anyMap());
+        MvcResult order3Res = mockMvc.perform(post("/api/payments/create-order")
+                        .header("Authorization", "Bearer " + ownerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("branchId", branchId, "planId", yearlyPlanId))))
+                .andExpect(status().isOk()).andReturn();
+        Long payment3Id = objectMapper.readTree(order3Res.getResponse().getContentAsString()).get("data").get("paymentId").asLong();
+        String sig3 = hmacSha256(order3Id + "|" + payment3GatewayId, TEST_KEY_SECRET);
+        mockMvc.perform(post("/api/payments/verify")
+                        .header("Authorization", "Bearer " + ownerToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "razorpayOrderId", order3Id,
+                                "razorpayPaymentId", payment3GatewayId,
+                                "razorpaySignature", sig3))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.payment.status").value("PENDING"));
+        doReturn("rfnd_rej_" + bizId).when(razorpayClientService)
+                .createRefund(eq(payment3GatewayId), org.mockito.ArgumentMatchers.any(BigDecimal.class), anyString());
+        mockMvc.perform(post("/api/superadmin/payments/" + payment3Id + "/reject")
+                        .header("Authorization", "Bearer " + saToken)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("reason", "Rejected test payment"))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.payment.status").value("REFUNDED"))
+                .andExpect(jsonPath("$.data.refunds[0].gatewayRefundId").value("rfnd_rej_" + bizId));
 
         // 8. Dashboard, Branch Sales, Profit Analysis & CSV/XLSX/PDF Report Exports return real DB values
         mockMvc.perform(get("/api/superadmin/dashboard").header("Authorization", "Bearer " + saToken))

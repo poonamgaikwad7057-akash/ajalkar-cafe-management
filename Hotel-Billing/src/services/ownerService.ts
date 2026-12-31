@@ -52,10 +52,16 @@ export interface PerformanceMetrics {
   }[];
 }
 
+export interface AnalyticsDateParams {
+  dateFilter?: string;
+  startDate?: string;
+  endDate?: string;
+}
+
 export const ownerService = {
-  getDashboard: async (businessId?: number): Promise<ApiResponse<DashboardOverview>> => {
+  getDashboard: async (businessId?: number, dateParams?: AnalyticsDateParams): Promise<ApiResponse<DashboardOverview>> => {
     const effId = businessId != null ? businessId : getActiveBusinessId();
-    const res = await api.get('/owner/dashboard', { params: { businessId: effId } });
+    const res = await api.get('/owner/dashboard', { params: { businessId: effId, ...dateParams } });
     return res.data;
   },
 
@@ -65,15 +71,15 @@ export const ownerService = {
     return res.data;
   },
 
-  getProfitAnalysis: async (businessId?: number): Promise<ApiResponse<ProfitAnalysisResponse>> => {
+  getProfitAnalysis: async (businessId?: number, dateParams?: AnalyticsDateParams): Promise<ApiResponse<ProfitAnalysisResponse>> => {
     const effId = businessId != null ? businessId : getActiveBusinessId();
-    const res = await api.get('/owner/profit-analysis', { params: { businessId: effId } });
+    const res = await api.get('/owner/profit-analysis', { params: { businessId: effId, ...dateParams } });
     return res.data;
   },
 
-  getBillingPerformance: async (businessId?: number): Promise<ApiResponse<PerformanceMetrics>> => {
+  getBillingPerformance: async (businessId?: number, dateParams?: AnalyticsDateParams): Promise<ApiResponse<PerformanceMetrics>> => {
     const effId = businessId != null ? businessId : getActiveBusinessId();
-    const res = await api.get('/owner/billing-performance', { params: { businessId: effId } });
+    const res = await api.get('/owner/billing-performance', { params: { businessId: effId, ...dateParams } });
     return res.data;
   },
 };

@@ -44,7 +44,23 @@ public class CafeAuthServiceImpl implements CafeAuthService {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private jakarta.servlet.http.HttpServletRequest httpServletRequest;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.ajalkar.cafe.platform.security.RateLimitService rateLimitService;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.ajalkar.cafe.platform.repository.LegalConsentRepository legalConsentRepository;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.ajalkar.cafe.platform.service.TwoFactorEmailOtpService twoFactorEmailOtpService;
+
     private static final Pattern BCRYPT_PATTERN = Pattern.compile("^\\$2[aby]?\\$\\d{2}\\$[./0-9A-Za-z]{53}$");
+
+    private String resolveClientIp() {
+        if (httpServletRequest == null) return "local";
+        String xff = httpServletRequest.getHeader("X-Forwarded-For");
+        if (xff != null && !xff.isBlank()) return xff.split(",")[0].trim();
+        return httpServletRequest.getRemoteAddr() != null ? httpServletRequest.getRemoteAddr() : "local";
+    }
 
     @Override
     @Transactional(noRollbackFor = {
@@ -58,6 +74,12 @@ public class CafeAuthServiceImpl implements CafeAuthService {
         }
         if (request.getPassword() == null || request.getPassword().isBlank()) {
             throw new IllegalArgumentException("Password is required");
+        }
+
+        if (rateLimitService != null && !rateLimitService.allow("tenant_login:" + resolveClientIp(), 30, 60_000L)) {
+            throw new org.springframework.web.server.ResponseStatusException(
+                    org.springframework.http.HttpStatus.TOO_MANY_REQUESTS,
+                    "Too many login attempts. Please wait a minute and try again.");
         }
 
         String rawIdentifier = request.getUsername().trim();
@@ -83,7 +105,11 @@ public class CafeAuthServiceImpl implements CafeAuthService {
                     rawIdentifier, request.getPassword(), request.getTotpCode());
             var saRes = superAdminAuthService.login(saReq, httpServletRequest);
             if (saRes.isRequiresTwoFactor()) {
-                return LoginResponseDto.builder().requiresTwoFactor(true).build();
+                return LoginResponseDto.builder()
+                        .requiresTwoFactor(true)
+                        .twoFactorMethod(saRes.getTwoFactorMethod())
+                        .maskedEmail(saRes.getMaskedEmail())
+                        .build();
             }
             var profile = saRes.getUser();
             return LoginResponseDto.builder()
@@ -106,29 +132,53 @@ public class CafeAuthServiceImpl implements CafeAuthService {
                     .build();
         }
 
-        if (user.getBusinessId() != null) {
-            businessRepository.findById(user.getBusinessId()).ifPresent(biz -> {
-                if ("INACTIVE".equalsIgnoreCase(biz.getStatus())
-                        || "SUSPENDED".equalsIgnoreCase(biz.getStatus())
-                        || "ARCHIVED".equalsIgnoreCase(biz.getStatus())) {
-                    throw new IllegalArgumentException("Business account '" + biz.getBusinessName() + "' is " + biz.getStatus().toLowerCase() + ". Login is not permitted.");
-                }
-            });
+        com.ajalkar.cafe.entity.CafeBusiness loginBiz = user.getBusinessId() != null
+                ? businessRepository.findById(user.getBusinessId()).orElse(null)
+                : null;
+        if (loginBiz != null && ("INACTIVE".equalsIgnoreCase(loginBiz.getStatus())
+                || "SUSPENDED".equalsIgnoreCase(loginBiz.getStatus())
+                || "ARCHIVED".equalsIgnoreCase(loginBiz.getStatus()))) {
+            throw new IllegalArgumentException("Business account '" + loginBiz.getBusinessName() + "' is " + loginBiz.getStatus().toLowerCase() + ". Login is not permitted.");
         }
 
         String roleUpper = user.getRole() != null ? user.getRole().toUpperCase().trim() : "";
-        boolean isCentralOwner = "ADMIN".equals(roleUpper) || "OWNER".equals(roleUpper) || "ADMIN_OWNER".equals(roleUpper)
-                || "BUSINESS_OWNER".equals(roleUpper) || "SUPER_ADMIN".equals(roleUpper);
-        if (user.getBranchId() != null && !isCentralOwner) {
-            branchRepository.findById(user.getBranchId()).ifPresent(branch -> {
-                if ("INACTIVE".equalsIgnoreCase(branch.getStatus()) || "SUSPENDED".equalsIgnoreCase(branch.getStatus())) {
-                    throw new IllegalArgumentException("Branch outlet '" + branch.getBranchName() + "' is " + branch.getStatus().toLowerCase() + ". Login is not permitted.");
-                }
-            });
+        boolean isMultiBiz = loginBiz != null && "MULTIPLE".equalsIgnoreCase(loginBiz.getBusinessType());
+        boolean isBranchScoped = "BRANCH".equalsIgnoreCase(user.getUserScope())
+                || roleUpper.contains("BRANCH") || roleUpper.contains("STAFF")
+                || roleUpper.contains("MANAGER") || roleUpper.contains("CASHIER")
+                || roleUpper.contains("WAITER") || roleUpper.contains("KITCHEN")
+                || roleUpper.contains("SINGLE") || roleUpper.contains("CAFE_ADMIN")
+                || "USER".equals(roleUpper);
+        boolean isCentralMultiOwner = isMultiBiz && !isBranchScoped
+                && ("ADMIN".equals(roleUpper) || "OWNER".equals(roleUpper)
+                || "ADMIN_OWNER".equals(roleUpper) || "BUSINESS_OWNER".equals(roleUpper)
+                || "SUPER_ADMIN".equals(roleUpper));
+
+        if (!isCentralMultiOwner) {
+            if (user.getBranchId() != null) {
+                branchRepository.findById(user.getBranchId()).ifPresent(branch -> {
+                    if ("INACTIVE".equalsIgnoreCase(branch.getStatus()) || "SUSPENDED".equalsIgnoreCase(branch.getStatus())) {
+                        throw new IllegalArgumentException("Branch outlet '" + branch.getBranchName() + "' is " + branch.getStatus().toLowerCase() + ". Login is not permitted.");
+                    }
+                });
+            } else if (loginBiz != null && "SINGLE".equalsIgnoreCase(loginBiz.getBusinessType())) {
+                branchRepository.findByBusinessId(loginBiz.getId()).stream().findFirst().ifPresent(branch -> {
+                    if ("INACTIVE".equalsIgnoreCase(branch.getStatus()) || "SUSPENDED".equalsIgnoreCase(branch.getStatus())) {
+                        throw new IllegalArgumentException("Branch outlet '" + branch.getBranchName() + "' is " + branch.getStatus().toLowerCase() + ". Login is not permitted.");
+                    }
+                });
+            }
         }
 
         if (Boolean.FALSE.equals(user.getActive())) {
             throw new IllegalArgumentException("User account is inactive. Please contact administrator.");
+        }
+
+        java.time.LocalDateTime nowUtc = java.time.LocalDateTime.now(java.time.ZoneOffset.UTC);
+        if (user.getLockedUntil() != null && user.getLockedUntil().isAfter(nowUtc)) {
+            throw new org.springframework.web.server.ResponseStatusException(
+                    org.springframework.http.HttpStatus.LOCKED,
+                    "Account temporarily locked due to repeated failed login attempts. Try again later.");
         }
 
         String rawPassword = request.getPassword().trim();
@@ -149,13 +199,39 @@ public class CafeAuthServiceImpl implements CafeAuthService {
         }
 
         if (!matches) {
+            int attempts = (user.getFailedLoginAttempts() != null ? user.getFailedLoginAttempts() : 0) + 1;
+            user.setFailedLoginAttempts(attempts);
+            if (attempts >= 5) {
+                user.setLockedUntil(nowUtc.plusMinutes(15));
+            }
+            userRepository.save(user);
             throw new IllegalArgumentException("Invalid username or password");
+        }
+
+        if ((user.getFailedLoginAttempts() != null && user.getFailedLoginAttempts() > 0) || user.getLockedUntil() != null) {
+            user.setFailedLoginAttempts(0);
+            user.setLockedUntil(null);
+            user = userRepository.save(user);
         }
 
         if (needsMigration) {
             log.info("Migrating legacy password for user '{}' to BCrypt hash", user.getUsername());
             user.setPassword(passwordEncoder.encode(rawPassword));
             user = userRepository.save(user);
+        }
+
+        if (Boolean.TRUE.equals(user.getTwoFactorEnabled()) && twoFactorEmailOtpService != null) {
+            if (request.getTotpCode() == null || request.getTotpCode().isBlank()) {
+                String masked = twoFactorEmailOtpService.sendLoginOtp(user, "Cafe Billing Workspace");
+                return LoginResponseDto.builder()
+                        .requiresTwoFactor(true)
+                        .twoFactorMethod("EMAIL_OTP")
+                        .maskedEmail(masked)
+                        .build();
+            }
+            if (!twoFactorEmailOtpService.verifyLoginOtp(user.getId(), request.getTotpCode())) {
+                throw new IllegalArgumentException("Invalid or expired Email verification code. Please check your inbox and try again.");
+            }
         }
 
         if (platformProvisioningService != null) {
@@ -168,6 +244,14 @@ public class CafeAuthServiceImpl implements CafeAuthService {
     @Override
     @Transactional
     public LoginResponseDto register(RegisterUserRequestDto request) {
+        if (rateLimitService != null && !rateLimitService.allow("tenant_reg:" + resolveClientIp(), 15, 60_000L)) {
+            throw new org.springframework.web.server.ResponseStatusException(
+                    org.springframework.http.HttpStatus.TOO_MANY_REQUESTS,
+                    "Too many registration requests. Please wait a minute and try again.");
+        }
+        if (!Boolean.TRUE.equals(request.getTermsAccepted()) || !Boolean.TRUE.equals(request.getPrivacyAccepted())) {
+            throw new IllegalArgumentException("You must accept the Terms & Conditions and Privacy Policy before registering.");
+        }
         String rawEmail = request.getEmail() != null ? request.getEmail().trim().toLowerCase() : "";
         if (rawEmail.isBlank()) {
             throw new IllegalArgumentException("Email is required for registration");
@@ -288,6 +372,11 @@ public class CafeAuthServiceImpl implements CafeAuthService {
                 .build();
         com.ajalkar.cafe.entity.CafeBranch savedBranch = branchRepository.save(initialBranch);
 
+        java.time.LocalDateTime consentNowUtc = java.time.LocalDateTime.now(java.time.ZoneOffset.UTC);
+        String resolvedLegalVersion = request.getLegalVersion() != null && !request.getLegalVersion().isBlank()
+                ? request.getLegalVersion().trim()
+                : "1.0";
+
         CafeUser newUser = CafeUser.builder()
                 .businessId(newBusinessId)
                 .branchId(savedBranch.getId())
@@ -298,9 +387,33 @@ public class CafeAuthServiceImpl implements CafeAuthService {
                 .phone(request.getPhone())
                 .role(assignedRole)
                 .active(true)
+                .termsAccepted(true)
+                .privacyAccepted(true)
+                .termsAcceptedAtUtc(consentNowUtc)
+                .legalVersion(resolvedLegalVersion)
                 .build();
 
         CafeUser saved = userRepository.save(newUser);
+
+        if (legalConsentRepository != null) {
+            String src = request.getConsentSource() != null && !request.getConsentSource().isBlank()
+                    ? request.getConsentSource().trim().toUpperCase()
+                    : "WEB";
+            String ua = httpServletRequest != null ? httpServletRequest.getHeader("User-Agent") : null;
+            if (ua != null && ua.length() > 290) ua = ua.substring(0, 290);
+            legalConsentRepository.save(com.ajalkar.cafe.platform.entity.LegalConsent.builder()
+                    .userId(saved.getId())
+                    .businessId(newBusinessId)
+                    .consentType("REGISTRATION_CONSENT")
+                    .legalVersion(resolvedLegalVersion)
+                    .termsAccepted(true)
+                    .privacyAccepted(true)
+                    .source(src)
+                    .ipAddress(resolveClientIp())
+                    .userAgent(ua)
+                    .acceptedAtUtc(consentNowUtc)
+                    .build());
+        }
 
         savedBusiness.setOwnerUserId(saved.getId());
         businessRepository.save(savedBusiness);
@@ -458,6 +571,7 @@ public class CafeAuthServiceImpl implements CafeAuthService {
                 .fullName(user.getFullName())
                 .phone(user.getPhone())
                 .active(user.getActive())
+                .twoFactorEnabled(Boolean.TRUE.equals(user.getTwoFactorEnabled()))
                 .roles(userRoles)
                 .userRole(resolvedUserRole)
                 .build();

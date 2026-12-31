@@ -5,6 +5,7 @@ import { branchService } from '../services/branchService';
 import { cafeService, getActiveBusinessId } from '../services/cafeService';
 import { realTimeSyncService } from '../services/realTimeSyncService';
 import { fetchServerEntitlements, clearCachedServerEntitlement } from '../utils/trialUtils';
+import { pinTabItem, setTabItem, removeTabItem } from '../utils/tabSession';
 
 interface AuthContextType {
   user: User | null;
@@ -23,35 +24,35 @@ const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [user, setUser] = useState<User | null>(() => {
-    const saved = localStorage.getItem('ajalkar_user');
+    const saved = pinTabItem('ajalkar_user');
     return saved ? JSON.parse(saved) : null;
   });
 
   const [business, setBusiness] = useState<Business | null>(() => {
-    const saved = localStorage.getItem('ajalkar_business');
+    const saved = pinTabItem('ajalkar_business');
     return saved ? JSON.parse(saved) : null;
   });
 
-  const [token, setToken] = useState<string | null>(() => localStorage.getItem('ajalkar_token'));
+  const [token, setToken] = useState<string | null>(() => pinTabItem('ajalkar_token'));
   const [selectedBranchId, setSelectedBranchId] = useState<number | null>(() => {
-    const saved = localStorage.getItem('ajalkar_selected_branch_id');
+    const saved = pinTabItem('ajalkar_selected_branch_id');
     return saved ? parseInt(saved, 10) : null;
   });
 
   useEffect(() => {
     if (selectedBranchId !== null) {
-      localStorage.setItem('ajalkar_selected_branch_id', String(selectedBranchId));
+      setTabItem('ajalkar_selected_branch_id', String(selectedBranchId));
     } else {
-      localStorage.removeItem('ajalkar_selected_branch_id');
+      removeTabItem('ajalkar_selected_branch_id');
     }
     if (user) {
-      localStorage.setItem('ajalkar_user', JSON.stringify(user));
+      setTabItem('ajalkar_user', JSON.stringify(user));
     }
     if (business) {
-      localStorage.setItem('ajalkar_business', JSON.stringify(business));
+      setTabItem('ajalkar_business', JSON.stringify(business));
     }
     if (token) {
-      localStorage.setItem('ajalkar_token', token);
+      setTabItem('ajalkar_token', token);
       if (user?.businessId) {
         fetchServerEntitlements(Number(user.businessId), selectedBranchId || user.branchId || null);
       }
@@ -60,29 +61,51 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     }
   }, [user, business, token, selectedBranchId]);
 
-  // Live session watcher for branch users and branch windows:
-  // If the branch is deactivated by Central Admin, immediately terminate branch session and redirect to login
+  // Live session watcher for branch users and single-cafe windows:
+  // If the branch (or business) is suspended/deactivated by Super Admin or Owner, immediately terminate session and redirect to login
   useEffect(() => {
-    // Determine the active branch for this window
+    if (!token || !user) return;
     const effectiveBranchId = user?.branchId || selectedBranchId;
+
+    const rolesUpper = (user?.roles || []).map((r) => String(r).toUpperCase());
+    const userRoleUpper = String(user?.userRole || '').toUpperCase();
+    const isBranchScoped =
+      userRoleUpper.includes('BRANCH') ||
+      userRoleUpper.includes('SINGLE') ||
+      rolesUpper.some((r) =>
+        r.includes('BRANCH') ||
+        r.includes('STAFF') ||
+        r.includes('MANAGER') ||
+        r.includes('CASHIER') ||
+        r.includes('WAITER') ||
+        r.includes('KITCHEN') ||
+        r.includes('SINGLE') ||
+        r.includes('CAFE_ADMIN') ||
+        r === 'USER' ||
+        r === 'ROLE_USER'
+      );
+    const isMultiBranchOwner =
+      business?.businessType?.toUpperCase() === 'MULTIPLE' &&
+      !isBranchScoped &&
+      rolesUpper.some((r) => ['ROLE_OWNER', 'OWNER', 'ROLE_ADMIN_OWNER', 'ADMIN_OWNER', 'ADMIN', 'ROLE_ADMIN', 'ROLE_SUPER_ADMIN'].includes(r));
+
+    if (isMultiBranchOwner) return;
     if (!effectiveBranchId) return;
 
-    // The owner/central admin should never be kicked out while switching/managing branches
-    const isOwner =
-      user?.username?.toLowerCase() === 'admin' ||
-      user?.username?.toLowerCase() === 'owner' ||
-      user?.roles?.some((r) => ['ROLE_OWNER', 'OWNER', 'ROLE_SUPER_ADMIN', 'ADMIN', 'ROLE_ADMIN'].includes(r));
-
-    if (isOwner) return;
+    const isStoppedStatus = (st?: string | null) => {
+      const upper = String(st || '').toUpperCase();
+      return upper === 'INACTIVE' || upper === 'SUSPENDED';
+    };
 
     let isMounted = true;
 
-    const terminateBranchSession = (branchName?: string) => {
+    const terminateBranchSession = (branchName?: string, statusWord?: string) => {
       if (!isMounted) return;
-      console.warn(`[Branch Deactivation] Branch #${effectiveBranchId} was deactivated. Immediately redirecting to login.`);
+      console.warn(`[Branch Deactivation] Branch #${effectiveBranchId} was ${statusWord || 'deactivated'}. Immediately redirecting to login.`);
       logout();
       const bParam = branchName ? `&branch=${encodeURIComponent(branchName)}` : '';
-      window.location.href = `/login?deactivated=true${bParam}`;
+      const sParam = statusWord ? `&reason=${encodeURIComponent(statusWord.toLowerCase())}` : '';
+      window.location.href = `/login?deactivated=true${bParam}${sParam}`;
     };
 
     // 1. Instant cross-tab messaging via BroadcastChannel
@@ -93,13 +116,34 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         if (event.data?.type === 'BRANCH_DEACTIVATED') {
           const deactivatedId = Number(event.data.branchId);
           if (deactivatedId === Number(effectiveBranchId)) {
-            terminateBranchSession(event.data.branchName);
+            terminateBranchSession(event.data.branchName, event.data.status || 'DEACTIVATED');
           }
         }
       };
     } catch {}
 
-    // 2. Storage event listener for cross-tab sync
+    // 2. Real-time SSE listener for Super Admin / Owner live suspension & deactivation
+    const unsubRealtime = realTimeSyncService.subscribe(
+      ['BRANCH_STATUS_CHANGED', 'BUSINESS_UPDATED'],
+      (event) => {
+        if (!isMounted) return;
+        if (event.eventType === 'BRANCH_STATUS_CHANGED') {
+          const targetBranchId = Number(event.branchId || event.payload?.id || event.payload?.branchId || event.entityId);
+          const nextStatus = event.payload?.status;
+          const msgStopped = /suspend|inactive|deactivat/i.test(String(event.message || ''));
+          if (targetBranchId === Number(effectiveBranchId) && (isStoppedStatus(nextStatus) || msgStopped)) {
+            terminateBranchSession(event.branchName || event.payload?.branchName, nextStatus || 'SUSPENDED');
+          }
+        } else if (event.eventType === 'BUSINESS_UPDATED') {
+          const nextBizStatus = event.payload?.status;
+          if (isStoppedStatus(nextBizStatus) && Number(event.businessId) === Number(user.businessId)) {
+            terminateBranchSession(event.branchName, nextBizStatus);
+          }
+        }
+      }
+    );
+
+    // 3. Storage event listener for cross-tab sync
     const handleStorage = (e: StorageEvent) => {
       if (e.key === 'ajalkar_branch_deactivated' && e.newValue) {
         try {
@@ -114,8 +158,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           const branches = JSON.parse(e.newValue);
           if (Array.isArray(branches)) {
             const found = branches.find((b: any) => Number(b.id) === Number(effectiveBranchId));
-            if (found && found.status === 'INACTIVE') {
-              terminateBranchSession(found.branchName);
+            if (found && isStoppedStatus(found.status)) {
+              terminateBranchSession(found.branchName, found.status);
             }
           }
         } catch {}
@@ -123,13 +167,12 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     };
     window.addEventListener('storage', handleStorage);
 
-    // 3. Background Heartbeat Poller with exponential backoff on connection failure
+    // 4. Background Heartbeat Poller with exponential backoff on connection failure
     let isChecking = false;
     let consecutiveFailures = 0;
 
     const checkBranchActive = async () => {
       if (!isMounted || isChecking) return;
-      // If backend was offline, throttle polling to prevent terminal spam
       if (consecutiveFailures >= 2 && consecutiveFailures % 5 !== 0) {
         consecutiveFailures++;
         return;
@@ -139,8 +182,8 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         const res = await branchService.getBranchStatus(Number(effectiveBranchId));
         consecutiveFailures = 0;
         if (res && res.data) {
-          if (res.data.status === 'INACTIVE') {
-            terminateBranchSession(res.data.branchName);
+          if (isStoppedStatus(res.data.status)) {
+            terminateBranchSession(res.data.branchName, res.data.status);
             return;
           }
           if (res.data.branchName) {
@@ -157,8 +200,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         }
       } catch (err: any) {
         consecutiveFailures++;
+        const errCode = err?.response?.data?.error || '';
         const backendMsg = err?.response?.data?.message || err?.message || '';
-        if (/deactivated|inactive/i.test(backendMsg)) {
+        if (
+          errCode === 'BRANCH_DEACTIVATED' ||
+          errCode === 'BUSINESS_DEACTIVATED' ||
+          errCode === 'ACCOUNT_DEACTIVATED' ||
+          /deactivated|inactive|suspended/i.test(backendMsg)
+        ) {
           terminateBranchSession();
           return;
         }
@@ -173,25 +222,27 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           const branches = JSON.parse(rawBranches);
           if (Array.isArray(branches)) {
             const found = branches.find((b: any) => Number(b.id) === Number(effectiveBranchId));
-            if (found && found.status === 'INACTIVE') {
-              terminateBranchSession(found.branchName);
+            if (found && isStoppedStatus(found.status)) {
+              terminateBranchSession(found.branchName, found.status);
             }
           }
         } catch {}
       }
     };
 
-    // Initial check on mount & on window focus (no background interval polling)
     checkBranchActive();
     window.addEventListener('focus', checkBranchActive);
+    const pollInterval = window.setInterval(checkBranchActive, 8000);
 
     return () => {
       isMounted = false;
       if (bc) bc.close();
+      unsubRealtime();
+      window.clearInterval(pollInterval);
       window.removeEventListener('storage', handleStorage);
       window.removeEventListener('focus', checkBranchActive);
     };
-  }, [user, selectedBranchId]);
+  }, [user, business, token, selectedBranchId]);
 
   const checkAndClearStaleAccountCache = (nextUserId?: number, nextBizId?: number) => {
     try {
@@ -309,16 +360,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           localStorage.setItem('ajalkar_industry', enrichedBusiness.industryType);
         }
       }
-      if (effBizId) {
-        cafeService.loadTenantWorkspace(effBizId);
-      }
-
-      // If user is a branch account, lock selected branch
+      // If user is a branch account, lock selected branch BEFORE loading workspace
       const isBranchAcc =
         res.user?.roles?.some((r) => r.toUpperCase().includes('BRANCH')) || Boolean(res.user?.branchId);
       if (isBranchAcc && res.user?.branchId) {
         setSelectedBranchId(res.user.branchId);
         localStorage.setItem('ajalkar_selected_branch_id', String(res.user.branchId));
+      }
+      if (effBizId) {
+        cafeService.loadTenantWorkspace(effBizId, false, isBranchAcc && res.user?.branchId ? res.user.branchId : undefined);
       }
 
       if (rememberMe) {
@@ -329,7 +379,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       return res;
     } catch (e: any) {
       const backendErrMsg = e?.response?.data?.message || e?.message || '';
-      if (/deactivated|inactive/i.test(backendErrMsg)) {
+      if (/deactivated|inactive|suspended/i.test(backendErrMsg)) {
         throw new Error(backendErrMsg);
       }
 
@@ -349,9 +399,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             );
 
             if (matchedBranch) {
-              if (matchedBranch.status === 'INACTIVE') {
+              if (matchedBranch.status === 'INACTIVE' || matchedBranch.status === 'SUSPENDED') {
                 throw new Error(
-                  `Branch outlet "${matchedBranch.branchName}" has been deactivated by administration. Login is not permitted.`
+                  `Branch outlet "${matchedBranch.branchName}" has been ${String(matchedBranch.status).toLowerCase()} by administration. Login is not permitted.`
                 );
               }
 
@@ -407,7 +457,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
             }
           }
         } catch (parseErr: any) {
-          if (parseErr?.message && /deactivated/i.test(parseErr.message)) {
+          if (parseErr?.message && /deactivated|inactive|suspended/i.test(parseErr.message)) {
             throw parseErr;
           }
           console.warn('Error reading local branches during fallback authentication', parseErr);
@@ -498,6 +548,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     } else {
       localStorage.removeItem('ajalkar_selected_branch_id');
     }
+    const effBizId = (business?.id != null ? Number(business.id) : undefined) || (user?.businessId != null ? Number(user.businessId) : undefined);
+    if (effBizId) {
+      cafeService.loadTenantWorkspace(effBizId, false, id);
+    }
     // Update SSE subscription when branch changes
     realTimeSyncService.reconnect();
   };
@@ -509,13 +563,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     setToken(null);
     setSelectedBranchId(null);
     cafeService.clearCache();
-    localStorage.removeItem('ajalkar_token');
-    localStorage.removeItem('ajalkar_user');
-    localStorage.removeItem('ajalkar_business');
-    localStorage.removeItem('ajalkar_selected_branch_id');
-    localStorage.removeItem('ajalkar_branch_name');
-    localStorage.removeItem('ajalkar_user_role');
-    localStorage.removeItem('ajalkar_business_type');
+    removeTabItem('ajalkar_token');
+    removeTabItem('ajalkar_user');
+    removeTabItem('ajalkar_business');
+    removeTabItem('ajalkar_selected_branch_id');
+    removeTabItem('ajalkar_branch_name');
+    removeTabItem('ajalkar_user_role');
+    removeTabItem('ajalkar_business_type');
     localStorage.removeItem('AJALKAR_CAFE_SYSTEM_V4');
     localStorage.removeItem('ajalkar_cafe_branches');
     localStorage.removeItem('ajalkar_cafe_deleted_branch_ids');

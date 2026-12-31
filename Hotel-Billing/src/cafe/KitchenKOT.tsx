@@ -399,9 +399,10 @@ export const KitchenKOT: React.FC<KitchenManagementProps> = () => {
   return (
     <>
     <div
+      className="kitchen-container"
       style={{
         minHeight: 'calc(100vh - 100px)',
-        padding: '24px',
+        padding: 0,
         color: 'var(--text-main)',
         display: 'flex',
         flexDirection: 'column',
@@ -799,25 +800,6 @@ export const KitchenKOT: React.FC<KitchenManagementProps> = () => {
                             }}
                           />
                           <span>{currentStatus}</span>
-                        </div>
-
-                        <div
-                          style={{
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: '4px',
-                            fontSize: '0.72rem',
-                            fontWeight: 700,
-                            color: isCritical ? '#DC2626' : isUrgent ? '#D97706' : '#7B6252',
-                            backgroundColor: isCritical ? '#FEF2F2' : isUrgent ? '#FFFBEB' : '#F7F7F5',
-                            padding: '3px 8px',
-                            borderRadius: '6px',
-                            border: isCritical ? '1px solid #FECACA' : isUrgent ? '1px solid #FDE68A' : '1px solid transparent',
-                          }}
-                        >
-                          <Clock size={11} />
-                          <span>{formatElapsed(kot.createdAt)}</span>
-                          {isCritical && <span style={{ fontSize: '0.65rem', fontWeight: 800 }}>⚠</span>}
                         </div>
                       </div>
                     </div>

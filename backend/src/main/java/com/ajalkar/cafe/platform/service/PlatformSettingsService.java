@@ -24,8 +24,12 @@ public class PlatformSettingsService {
     private final AesEncryptionService aesEncryptionService;
     private final AuditLogService auditLogService;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.ajalkar.cafe.service.CafeRealTimeSyncService realTimeSyncService;
+
     public List<PlatformOperationsDto.SettingItem> listAllSettings() {
         return settingRepository.findAllByOrderBySectionAscSettingKeyAsc().stream()
+                .filter(s -> !"security.require_2fa_superadmin".equals(s.getSettingKey()))
                 .map(this::toItem)
                 .toList();
     }
@@ -69,6 +73,16 @@ public class PlatformSettingsService {
 
         auditLogService.record("SETTINGS", "SETTINGS_UPDATED", "PLATFORM_SETTINGS", "BULK",
                 null, null, null, null, "updatedKeys=" + updatedCount, "SUCCESS");
+        if (realTimeSyncService != null) {
+            realTimeSyncService.publishAfterCommit(com.ajalkar.cafe.dto.RealTimeEventDto.builder()
+                    .eventType("SETTINGS_UPDATED")
+                    .businessId(0L)
+                    .entityId("PLATFORM_SETTINGS")
+                    .action("UPDATE")
+                    .timestamp(System.currentTimeMillis())
+                    .message("Platform settings updated")
+                    .build());
+        }
         return listAllSettings();
     }
 

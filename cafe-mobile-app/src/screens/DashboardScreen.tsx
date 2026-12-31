@@ -47,6 +47,7 @@ import { DashboardSkeleton } from '../components/CafeSkeleton';
 import { CafeStatCard } from '../components/CafeStatCard';
 import { COLORS, FONT_SIZES, RADIUS, SHADOWS, SPACING, TABLE_STATUS_COLOR } from '../theme/cafeTheme';
 import { Feather } from '@expo/vector-icons';
+import { RupeeAwareIcon } from '../components/RupeeAwareIcon';
 import { LinearGradient as ExpoLinearGradient } from 'expo-linear-gradient';
 
 import { useNavigation, useFocusEffect } from '@react-navigation/native';
@@ -1248,7 +1249,7 @@ export const DashboardScreen: React.FC = () => {
               {[
                 { label: 'UPI / QR Code', amount: upiTotal, color: '#C18553', icon: 'smartphone' as const },
                 { label: 'Card (POS)', amount: cardTotal, color: '#8C5B3D', icon: 'credit-card' as const },
-                { label: 'Cash in Till', amount: cashTotal, color: '#D97706', icon: 'dollar-sign' as const },
+                { label: 'Cash in Till', amount: cashTotal, color: '#D97706', icon: 'currency-rupee' as const },
               ].map((method) => {
                 const pct = totalTender > 0 ? (method.amount / totalTender) * 100 : 0;
                 const animatedWidth = Math.min(100, Math.max(0, pct * barsAnim));
@@ -1262,7 +1263,7 @@ export const DashboardScreen: React.FC = () => {
                   >
                     <View style={styles.tenderLeft}>
                       <View style={[styles.tenderIconWrap, { backgroundColor: method.color + '15' }]}>
-                        <Feather name={method.icon} size={15} color={method.color} />
+                        <RupeeAwareIcon name={method.icon} size={15} color={method.color} />
                       </View>
                       <View>
                         <Text style={styles.tenderName}>{tr(method.label)}</Text>

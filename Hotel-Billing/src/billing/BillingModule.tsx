@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { billingService } from '../services/billingService';
 import { customerService } from '../services/customerService';
 import { Invoice, Customer } from '../types';
@@ -6,8 +7,10 @@ import { DataTable } from '../common/DataTable';
 import { StatusBadge } from '../common/StatusBadge';
 import { Modal } from '../common/Modal';
 import { useToast } from '../context/ToastContext';
+import { useAuth } from '../context/AuthContext';
+import { isSingleUserUser } from '../routes/OwnerGuard';
 import { exportGenericTablePdf, downloadCsvFile } from '../utils/exportDownloadService';
-import { FileText, Plus, Printer, Search, Download } from 'lucide-react';
+import { FileText, Plus, Printer, Search, Download, Crown } from 'lucide-react';
 
 export const BillingModule: React.FC = () => {
   const [invoices, setInvoices] = useState<Invoice[]>([]);
@@ -28,6 +31,9 @@ export const BillingModule: React.FC = () => {
   });
 
   const { showToast } = useToast();
+  const { user } = useAuth();
+  const navigate = useNavigate();
+  const canUpgradePlan = Boolean(user) && isSingleUserUser(user);
 
   const loadData = async () => {
     try {
@@ -214,7 +220,19 @@ export const BillingModule: React.FC = () => {
             Unified multi-industry tax invoices, receipts, and payment settlements
           </p>
         </div>
-        <div style={{ display: 'flex', gap: '10px' }}>
+        <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
+          {canUpgradePlan && (
+            <button
+              type="button"
+              onClick={() => navigate('/cafe/subscription')}
+              className="btn btn-outline"
+              style={{ borderColor: '#C18553', color: '#8C5B3D', fontWeight: 700 }}
+              title="View or Upgrade Software Subscription Plan"
+            >
+              <Crown size={16} />
+              <span>Upgrade Plan</span>
+            </button>
+          )}
           <button onClick={handleExportAllInvoicesCSV} className="btn btn-secondary" title="Export Invoices as CSV / Excel">
             <Download size={16} />
             <span>Export CSV</span>

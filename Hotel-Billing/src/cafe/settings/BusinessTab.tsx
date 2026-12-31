@@ -4,6 +4,13 @@ import { INDIAN_STATES } from './constants';
 import { Upload, X, Building, Phone, Mail, Globe, MapPin, AlertCircle } from 'lucide-react';
 import { BankDetailsSection } from './BankDetailsSection';
 import { useAuth } from '../../context/AuthContext';
+import { useToast } from '../../context/ToastContext';
+import { api } from '../../services/api';
+import {
+  compileCafeOperationsBackupData,
+  exportCafeOperationsBackupPdf,
+  exportCafeOperationsBackupCsv,
+} from '../../utils/cafeOperationsBackup';
 import { isOwnerUser, isSingleUserUser, isBranchUser } from '../../routes/OwnerGuard';
 
 interface BusinessTabProps {
@@ -23,19 +30,21 @@ export const BusinessTab: React.FC<BusinessTabProps> = ({
   onSave,
   isSaving = false,
 }) => {
-  const { user } = useAuth();
+  const { user, business, selectedBranchId } = useAuth();
+  const { showToast } = useToast();
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [exportingBackupFormat, setExportingBackupFormat] = useState<'pdf' | 'csv' | null>(null);
   const [backupEmailSending, setBackupEmailSending] = useState(false);
 
   // User Management & RBAC rules for Bank Details:
-  // - Single User and Central Admin / Owner can manage bank details
-  // - Branch users and staff are strictly restricted
+  // - Single User manages bank details in Application Settings (/cafe/settings)
+  // - Multi-branch Admin manages bank details in Admin Settings (/owner/settings)
+  // - Sub-branch users and staff are strictly restricted
   const isOwner = isOwnerUser(user);
   const isSingleUser = isSingleUserUser(user);
   const isBranch = isBranchUser(user);
-  const canManageBank = !isBranch;
-  const isMultiUserNonAdmin = isBranch;
+  const canManageBank = isSingleUser;
+  const isMultiUserNonAdmin = !isSingleUser;
 
   const handleStateChange = (stateName: string) => {
     const matched = INDIAN_STATES.find((s) => s.name === stateName);

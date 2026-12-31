@@ -22,6 +22,7 @@ import * as Print from 'expo-print';
 import { ReportsScreen } from './ReportsScreen';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Feather } from '@expo/vector-icons';
+import { RupeeAwareIcon } from '../components/RupeeAwareIcon';
 import { useNavigation, useFocusEffect } from '@react-navigation/native';
 import { useAuth } from '../context/AuthContext';
 import { useCafeLanguage } from '../utils/useCafeLanguage';
@@ -379,6 +380,8 @@ export const OwnerDashboardScreen: React.FC = () => {
         }
 
         setLoading(!hydratedFromCache);
+      } catch (branchLoadErr) {
+        console.warn('Failed to load owner branches:', branchLoadErr);
       }
 
       AsyncStorage.removeItem('ajalkar_cafe_branches').catch(() => {});
@@ -536,7 +539,7 @@ export const OwnerDashboardScreen: React.FC = () => {
       await AsyncStorage.setItem(`@cafe_branches_biz_${businessId || 1}`, JSON.stringify(updated));
 
       try {
-        await branchService.createBranch(businessId, branchForm);
+        await branchService.createBranch(businessId, { ...branchForm, branchCode: undefined });
       } catch {
         // Local offline success
       }
@@ -1891,7 +1894,7 @@ export const OwnerDashboardScreen: React.FC = () => {
                     <View style={[styles.kpiCard, { backgroundColor: theme.surface, borderColor: theme.borderSubtle }]}>
                       <View style={styles.kpiHeaderRow}>
                         <Text style={[styles.kpiLabel, { color: theme.textSecondary }]}>{tr("Today's Chain Sales")}</Text>
-                        <Feather name="dollar-sign" size={17} color="#059669" />
+                        <RupeeAwareIcon name="currency-rupee" size={17} color="#059669" />
                       </View>
                       <Text style={[styles.kpiValue, { color: theme.textPrimary }]}>{formatINR(totalGrossToday)}</Text>
                     </View>
@@ -2399,7 +2402,7 @@ export const OwnerDashboardScreen: React.FC = () => {
                               <View style={styles.kpiHeaderRow}>
                                 <Text style={[styles.kpiLabel, { color: '#059669' }]}>Net Surplus</Text>
                                 <View style={[styles.kpiIconWrap, { backgroundColor: '#ECFDF5' }]}>
-                                  <Feather name="dollar-sign" size={14} color="#059669" />
+                                  <RupeeAwareIcon name="currency-rupee" size={14} color="#059669" />
                                 </View>
                               </View>
                               <Text style={[styles.kpiValue, { color: '#059669' }]}>{formatINR(netOperatingSurplus)}</Text>
@@ -3565,27 +3568,15 @@ export const OwnerDashboardScreen: React.FC = () => {
                   />
                 </View>
 
-                <View style={{ flexDirection: 'row', gap: 10 }}>
-                  <View style={{ flex: 1 }}>
-                    <Text style={[styles.formLabel, { color: theme.textPrimary }]}>Branch Code</Text>
-                    <TextInput
-                      style={[styles.formInput, { backgroundColor: theme.subtle, borderColor: theme.borderStrong, color: theme.textPrimary }]}
-                      placeholder="CAFE-PUN-04"
-                      placeholderTextColor={theme.textMuted}
-                      value={branchForm.branchCode}
-                      onChangeText={(v) => setBranchForm({ ...branchForm, branchCode: v })}
-                    />
-                  </View>
-                  <View style={{ flex: 1 }}>
-                    <Text style={[styles.formLabel, { color: theme.textPrimary }]}>City</Text>
-                    <TextInput
-                      style={[styles.formInput, { backgroundColor: theme.subtle, borderColor: theme.borderStrong, color: theme.textPrimary }]}
-                      placeholder="Pune"
-                      placeholderTextColor={theme.textMuted}
-                      value={branchForm.city}
-                      onChangeText={(v) => setBranchForm({ ...branchForm, city: v })}
-                    />
-                  </View>
+                <View>
+                  <Text style={[styles.formLabel, { color: theme.textPrimary }]}>City</Text>
+                  <TextInput
+                    style={[styles.formInput, { backgroundColor: theme.subtle, borderColor: theme.borderStrong, color: theme.textPrimary }]}
+                    placeholder="Pune"
+                    placeholderTextColor={theme.textMuted}
+                    value={branchForm.city}
+                    onChangeText={(v) => setBranchForm({ ...branchForm, city: v })}
+                  />
                 </View>
 
                 <View>

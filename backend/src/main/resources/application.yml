@@ -93,15 +93,21 @@ app:
   integration-secret: ${INTEGRATION_SECRET:cafe_integration_secret_12345}
   seed-demo-data: ${SEED_DEMO_DATA:false}
   encryption-key: ${APP_ENCRYPTION_KEY:ajalkar_cafe_platform_aes_secret_32b}
+  security:
+    superadmin-mandatory-email-2fa: ${SUPERADMIN_MANDATORY_EMAIL_2FA:false}
   superadmin:
     bootstrap-email: ${SUPER_ADMIN_EMAIL:superadmin@ajalkar.com}
     bootstrap-username: ${SUPER_ADMIN_USERNAME:superadmin}
     bootstrap-password: ${SUPER_ADMIN_PASSWORD:SuperAdmin@2026!}
     bootstrap-name: ${SUPER_ADMIN_NAME:Platform Super Admin}
   razorpay:
-    key-id: ${RAZORPAY_KEY_ID:}
-    key-secret: ${RAZORPAY_KEY_SECRET:}
+    enabled: ${RAZORPAY_ENABLED:true}
+    mode: ${RAZORPAY_MODE:TEST}
+    # Backend-configured Razorpay API credentials (never exposed to frontend; secrets stay server-side only)
+    key-id: ${RAZORPAY_KEY_ID:rzp_test_SJVh94ayqM9QeO}
+    key-secret: ${RAZORPAY_KEY_SECRET:kWhCX9MMTwNgpsqnZn71kPwl}
     webhook-secret: ${RAZORPAY_WEBHOOK_SECRET:}
+    api-base-url: ${RAZORPAY_API_BASE_URL:https://api.razorpay.com/v1}
 
 # ============================================================
 # SWAGGER / OPENAPI
@@ -121,4 +127,3 @@ management:
     web:
       exposure:
         include: health,info
-

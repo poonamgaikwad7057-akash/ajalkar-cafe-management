@@ -195,4 +195,38 @@ public class CafeTableController {
         Long effBranchId = com.ajalkar.cafe.security.SecurityUtils.resolveEffectiveBranchId(branchId);
         return ResponseEntity.ok(tableService.syncTablesCount(bId, effBranchId, targetCount, prefix));
     }
+
+    @GetMapping("/qr-lan-host")
+    public ResponseEntity<java.util.Map<String, String>> getQrLanHost() {
+        String resolvedIp = "localhost";
+        try {
+            java.util.Enumeration<java.net.NetworkInterface> interfaces = java.net.NetworkInterface.getNetworkInterfaces();
+            String fallbackIp = null;
+            while (interfaces.hasMoreElements()) {
+                java.net.NetworkInterface ni = interfaces.nextElement();
+                if (!ni.isUp() || ni.isLoopback() || ni.isVirtual()) continue;
+                String name = ni.getDisplayName() != null ? ni.getDisplayName().toLowerCase() : "";
+                boolean isWifi = name.contains("wi-fi") || name.contains("wifi") || name.contains("wlan") || name.contains("wireless");
+                java.util.Enumeration<java.net.InetAddress> addrs = ni.getInetAddresses();
+                while (addrs.hasMoreElements()) {
+                    java.net.InetAddress addr = addrs.nextElement();
+                    if (addr instanceof java.net.Inet4Address && !addr.isLoopbackAddress() && addr.isSiteLocalAddress()) {
+                        String ip = addr.getHostAddress();
+                        if (isWifi) {
+                            resolvedIp = ip;
+                            break;
+                        }
+                        if (fallbackIp == null && !ip.startsWith("192.168.137.")) {
+                            fallbackIp = ip;
+                        }
+                    }
+                }
+                if (!"localhost".equals(resolvedIp)) break;
+            }
+            if ("localhost".equals(resolvedIp) && fallbackIp != null) {
+                resolvedIp = fallbackIp;
+            }
+        } catch (Exception ignored) {}
+        return ResponseEntity.ok(java.util.Map.of("lanIp", resolvedIp));
+    }
 }

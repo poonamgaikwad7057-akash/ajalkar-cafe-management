@@ -58,8 +58,8 @@ public class SubscriptionScheduler {
 
             String email = businessRepository.findById(sub.getBusinessId()).map(b -> b.getEmail()).orElse(null);
             notificationService.dispatch("SUBSCRIPTION_EXPIRED", "EMAIL", null, sub.getBusinessId(), sub.getBranchId(),
-                    email, "Subscription Expired", "Your branch subscription has expired. Please renew to restore access.",
-                    Map.of("branchName", "Branch #" + sub.getBranchId()));
+                    email, "Subscription Expired", "Your business subscription has expired. Please renew to restore access.",
+                    Map.of("branchName", "Primary Business Account"));
         }
         if (!elapsed.isEmpty()) {
             log.info("SubscriptionScheduler marked {} expired subscriptions at {} UTC", elapsed.size(), nowUtc);
@@ -84,7 +84,7 @@ public class SubscriptionScheduler {
                     String evt = "TRIAL".equalsIgnoreCase(sub.getStatus()) ? "TRIAL_EXPIRING" : "SUBSCRIPTION_RENEWED";
                     notificationService.dispatch(evt, "EMAIL", null, sub.getBusinessId(), sub.getBranchId(),
                             email, "Subscription Expiring in " + days + " Days",
-                            "Your subscription for Branch #" + sub.getBranchId() + " expires on " + sub.getExpiresAtUtc() + " UTC.",
+                            "Your business subscription expires on " + sub.getExpiresAtUtc() + " UTC.",
                             Map.of("branchName", "Branch #" + sub.getBranchId(), "expiresAt", String.valueOf(sub.getExpiresAtUtc())));
                 }
             } catch (Exception ignored) {}

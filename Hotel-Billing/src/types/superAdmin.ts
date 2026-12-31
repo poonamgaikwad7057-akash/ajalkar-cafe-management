@@ -28,6 +28,8 @@ export interface SuperAdminAuthResponse {
   tokenType: string;
   expiresInMs: number;
   requiresTwoFactor: boolean;
+  twoFactorMethod?: string;
+  maskedEmail?: string;
   user?: PlatformUserProfile;
 }
 

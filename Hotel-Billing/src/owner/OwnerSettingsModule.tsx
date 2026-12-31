@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import {
   Palette,
@@ -19,11 +20,26 @@ import {
   Sun,
   Moon,
   Landmark,
+  KeyRound,
+  Download,
+  FileSpreadsheet,
+  FileText,
+  Send,
+  Award,
+  Zap,
 } from 'lucide-react';
 import { useCafeLanguage } from '../cafe/useCafeLanguage';
-import { PricingPlansModule } from '../plans/PricingPlansModule';
 import { BankDetailsSection } from '../cafe/settings/BankDetailsSection';
+import { LegalPrivacyTab } from '../cafe/settings/LegalPrivacyTab';
+import { PasswordModal } from '../cafe/settings/PasswordModal';
 import { cafeService, DEFAULT_CAFE_SETTINGS } from '../services/cafeService';
+import { api } from '../services/api';
+import { useToast } from '../context/ToastContext';
+import {
+  compileCafeOperationsBackupData,
+  exportCafeOperationsBackupCsv,
+  exportCafeOperationsBackupPdf,
+} from '../utils/cafeOperationsBackup';
 import type { CafeSettingsConfig } from '../types';
 import './ownerStyles.css';
 
@@ -46,20 +62,75 @@ const BRAND_THEME: BrandTheme = {
 };
 
 export const OwnerSettingsModule: React.FC = () => {
-  const { business, user } = useAuth();
+  const navigate = useNavigate();
+  const { business, user, selectedBranchId } = useAuth();
+  const { showToast } = useToast();
   const { tr } = useCafeLanguage();
   const [activeSection, setActiveSection] = useState<'general' | 'bank' | 'plans'>('general');
   const [bankSettingsForm, setBankSettingsForm] = useState<CafeSettingsConfig>(DEFAULT_CAFE_SETTINGS);
   const [isSavingBank, setIsSavingBank] = useState(false);
+  const [isPasswordModalOpen, setIsPasswordModalOpen] = useState(false);
+  const [exportingBackupFormat, setExportingBackupFormat] = useState<'pdf' | 'csv' | null>(null);
+  const [backupEmailSending, setBackupEmailSending] = useState(false);
+
+  const handlePasswordSubmit = async (_currentPass: string, newPass: string) => {
+    localStorage.setItem('cafe_terminal_pin', newPass);
+    showToast('success', 'Terminal security password updated successfully!');
+  };
+
+  const handleExportBackup = async (format: 'pdf' | 'csv') => {
+    if (exportingBackupFormat) return;
+    setExportingBackupFormat(format);
+    try {
+      showToast('info', `Compiling all cafe operations data for ${format.toUpperCase()} backup...`);
+      const backupData = await compileCafeOperationsBackupData({
+        formSettings: bankSettingsForm,
+        user: user ?? undefined,
+        business: business ?? undefined,
+        branchId: selectedBranchId ?? user?.branchId ?? undefined,
+      });
+      if (format === 'pdf') exportCafeOperationsBackupPdf(backupData);
+      else exportCafeOperationsBackupCsv(backupData);
+      showToast('success', `${format.toUpperCase()} backup downloaded successfully!`);
+    } catch (err: any) {
+      showToast('error', err?.message || `Failed to export ${format.toUpperCase()} backup`);
+    } finally {
+      setExportingBackupFormat(null);
+    }
+  };
+
+  const handleTriggerDailyBackupEmail = async () => {
+    if (backupEmailSending) return;
+    setBackupEmailSending(true);
+    showToast('info', 'Compiling daily reports and dispatching backup emails with PDF & Excel attachments...');
+    try {
+      const res = await api.post('/cafe/reports/daily-backup/trigger');
+      const data = res.data?.data;
+      const successCount = data?.sentCount ?? 1;
+      showToast('success', `Daily Backup & Report successfully sent to ${successCount} user(s) with PDF and Excel attachments!`);
+    } catch (err: any) {
+      showToast('error', err?.response?.data?.message || err?.message || 'Failed to dispatch backup emails.');
+    } finally {
+      setBackupEmailSending(false);
+    }
+  };
+
+  const deriveCity = () => {
+    if (business?.city) return business.city;
+    if (business?.address && business.address.includes(',')) {
+      return business.address.split(',').pop()?.trim() || '';
+    }
+    return '';
+  };
 
   // Profile Details State
   const [profile, setProfile] = useState(() => ({
     brandName: business?.name || 'Cafe & Roastery',
-    ownerName: user?.fullName || 'Business Owner',
-    phone: user?.phone || '',
-    email: user?.email || '',
-    address: 'Primary Location',
-    city: 'Pune',
+    ownerName: business?.ownerName || user?.fullName || 'Business Owner',
+    phone: business?.phone || user?.phone || '',
+    email: business?.contactEmail || user?.email || '',
+    address: business?.address || '',
+    city: deriveCity(),
     logo: '',
   }));
 
@@ -86,23 +157,30 @@ export const OwnerSettingsModule: React.FC = () => {
     try {
       let loadedProfile = {
         brandName: business?.name || 'Cafe & Roastery',
-        ownerName: user?.fullName || 'Business Owner',
-        phone: user?.phone || '',
-        email: user?.email || '',
-        address: 'Primary Location',
-        city: 'Pune',
+        ownerName: business?.ownerName || user?.fullName || 'Business Owner',
+        phone: business?.phone || user?.phone || '',
+        email: business?.contactEmail || user?.email || '',
+        address: business?.address || '',
+        city: deriveCity(),
         logo: '',
       };
 
       const rawProfile = localStorage.getItem('ajalkar_owner_profile');
       if (rawProfile) {
         const parsed = JSON.parse(rawProfile);
-        loadedProfile = {
-          ...loadedProfile,
-          ...parsed,
-          brandName: parsed.brandName || business?.name || loadedProfile.brandName,
-          ownerName: parsed.ownerName || user?.fullName || loadedProfile.ownerName,
-        };
+        const sameBusiness = Boolean(parsed.businessId) && (!business?.id || Number(parsed.businessId) === Number(business.id));
+        if (sameBusiness) {
+          loadedProfile = {
+            ...loadedProfile,
+            ...parsed,
+            brandName: (parsed.brandName && parsed.brandName !== 'Cafe & Roastery') ? parsed.brandName : loadedProfile.brandName,
+            ownerName: (parsed.ownerName && parsed.ownerName !== 'Business Owner') ? parsed.ownerName : loadedProfile.ownerName,
+            phone: parsed.phone || loadedProfile.phone,
+            email: parsed.email || loadedProfile.email,
+            address: (parsed.address && parsed.address !== 'Primary Location') ? parsed.address : loadedProfile.address,
+            city: parsed.city || loadedProfile.city,
+          };
+        }
       } else if (business?.name) {
         loadedProfile.brandName = business.name;
       }
@@ -137,6 +215,10 @@ export const OwnerSettingsModule: React.FC = () => {
       .then((cfg) => {
         if (mounted && cfg) {
           setBankSettingsForm(cfg);
+          if (cfg.logo) {
+            setProfile((prev) => ({ ...prev, logo: cfg.logo || '' }));
+            setInitialState((prev) => (prev ? { ...prev, profile: { ...prev.profile, logo: cfg.logo || '' } } : prev));
+          }
         }
       })
       .catch(() => {});
@@ -144,6 +226,9 @@ export const OwnerSettingsModule: React.FC = () => {
     const handleSettingsUpdated = (e: any) => {
       if (mounted && e?.detail) {
         setBankSettingsForm(e.detail);
+        if (e.detail.logo !== undefined) {
+          setProfile((prev) => ({ ...prev, logo: e.detail.logo || '' }));
+        }
       }
     };
     window.addEventListener('cafe_settings_updated', handleSettingsUpdated);
@@ -212,10 +297,10 @@ export const OwnerSettingsModule: React.FC = () => {
   };
 
   // Save Settings permanently
-  const handleSubmit = (e?: React.FormEvent) => {
+  const handleSubmit = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
     try {
-      localStorage.setItem('ajalkar_owner_profile', JSON.stringify(profile));
+      localStorage.setItem('ajalkar_owner_profile', JSON.stringify({ ...profile, businessId: business?.id }));
       localStorage.setItem(
         'ajalkar_owner_theme',
         JSON.stringify({
@@ -224,6 +309,19 @@ export const OwnerSettingsModule: React.FC = () => {
           themeMode: themeMode,
         })
       );
+
+      if (bankSettingsForm) {
+        try {
+          const updated = await cafeService.saveSettings(
+            { ...bankSettingsForm, logo: profile.logo },
+            { logo: profile.logo }
+          );
+          setBankSettingsForm(updated);
+          window.dispatchEvent(new CustomEvent('cafe_settings_updated', { detail: updated }));
+        } catch (syncErr) {
+          console.warn('Could not sync logo to cafe settings:', syncErr);
+        }
+      }
 
       document.documentElement.style.setProperty('--owner-theme-accent', BRAND_THEME.accentColor);
       applyThemeMode(themeMode);
@@ -235,11 +333,10 @@ export const OwnerSettingsModule: React.FC = () => {
         themeMode: themeMode,
       });
       setIsDirty(false);
-      setSaved(true);
-      setTimeout(() => setSaved(false), 3500);
+      showToast('success', tr('Settings Saved Successfully!'));
     } catch (err) {
       console.error('Failed to save settings', err);
-      alert('Failed to save settings locally');
+      showToast('error', 'Failed to save settings locally');
     }
   };
 
@@ -293,130 +390,7 @@ export const OwnerSettingsModule: React.FC = () => {
         )}
       </div>
 
-      {/* Section Segmented Navigation Bar */}
-      <div
-        style={{
-          display: 'inline-flex',
-          alignItems: 'center',
-          gap: '6px',
-          background: '#FFFFFF',
-          padding: '6px',
-          borderRadius: '12px',
-          border: '1px solid #EEDFCF',
-          boxShadow: '0 1px 3px rgba(51, 34, 24, 0.04)',
-          marginBottom: '20px',
-          flexWrap: 'wrap',
-        }}
-      >
-        <button
-          type="button"
-          onClick={() => setActiveSection('general')}
-          style={{
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: '8px',
-            padding: '9px 16px',
-            borderRadius: '8px',
-            border: '1px solid transparent',
-            background: activeSection === 'general' ? '#332218' : 'transparent',
-            color: activeSection === 'general' ? '#FFFFFF' : '#7B6252',
-            fontSize: '0.85rem',
-            fontWeight: 650,
-            cursor: 'pointer',
-          }}
-        >
-          <Palette size={15} color={activeSection === 'general' ? '#FBBF24' : '#7B6252'} />
-          <span>{tr('Profile & Appearance')}</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setActiveSection('bank')}
-          style={{
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: '8px',
-            padding: '9px 16px',
-            borderRadius: '8px',
-            border: '1px solid transparent',
-            background: activeSection === 'bank' ? '#332218' : 'transparent',
-            color: activeSection === 'bank' ? '#FFFFFF' : '#7B6252',
-            fontSize: '0.85rem',
-            fontWeight: 650,
-            cursor: 'pointer',
-          }}
-        >
-          <Landmark size={15} color={activeSection === 'bank' ? '#FBBF24' : '#7B6252'} />
-          <span>{tr('Bank Details')}</span>
-        </button>
-
-        <button
-          type="button"
-          onClick={() => setActiveSection('plans')}
-          style={{
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: '8px',
-            padding: '9px 16px',
-            borderRadius: '8px',
-            border: '1px solid transparent',
-            background: activeSection === 'plans' ? '#332218' : 'transparent',
-            color: activeSection === 'plans' ? '#FFFFFF' : '#7B6252',
-            fontSize: '0.85rem',
-            fontWeight: 650,
-            cursor: 'pointer',
-          }}
-        >
-          <Sparkles size={15} color={activeSection === 'plans' ? '#FBBF24' : '#7B6252'} />
-          <span>{tr('Upgrade Plan & Subscription')}</span>
-        </button>
-      </div>
-
-      {activeSection === 'plans' ? (
-        <div className="settings-card" style={{ padding: '20px' }}>
-          <PricingPlansModule />
-        </div>
-      ) : activeSection === 'bank' ? (
-        <BankDetailsSection
-          form={bankSettingsForm}
-          onChange={(patch) => setBankSettingsForm((prev) => ({ ...prev, ...patch }))}
-          onSave={handleSaveBankSettings}
-          isSaving={isSavingBank}
-          canManage={true}
-          isMultiUserNonAdmin={false}
-          compactTop={true}
-        />
-      ) : (
-        <>
-
-      {/* Success Banner */}
-      {saved && (
-        <div
-          style={{
-            background: '#ECFDF5',
-            border: '1px solid #A7F3D0',
-            color: '#059669',
-            padding: '14px 20px',
-            borderRadius: '12px',
-            fontSize: '0.90rem',
-            marginBottom: '26px',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            boxShadow: '0 2px 8px rgba(16, 185, 129, 0.08)',
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-            <CheckCircle2 size={20} />
-            <span>
-              <strong>{tr('Settings Saved Successfully!')}</strong> {tr('Brand details, appearance mode, and color theme updated across all screens.')}
-            </span>
-          </div>
-          <span style={{ fontSize: '0.78rem', background: '#D1FAE5', padding: '3px 8px', borderRadius: '6px', fontWeight: 600 }}>
-            Active Live
-          </span>
-        </div>
-      )}
+      <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
 
       {/* Main 2-Column Balanced Grid */}
       <div className="owner-settings-grid">
@@ -632,8 +606,9 @@ export const OwnerSettingsModule: React.FC = () => {
           </div>
         </div>
 
-        {/* ================= COLUMN 2: THEME & APPEARANCE CUSTOMIZATION ================= */}
-        <div className="settings-card">
+        {/* ================= COLUMN 2: THEME & APPEARANCE + UPGRADE PLAN ================= */}
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
+          <div className="settings-card">
           <div className="settings-card-header">
             <div className="settings-card-header-left">
               <div
@@ -718,82 +693,210 @@ export const OwnerSettingsModule: React.FC = () => {
                 </div>
               </div>
             </div>
+          </div>
+          </div>
 
-            {/* 2. ACTIVE BRAND PALETTE (LOCKED TO SPECIALTY COFFEE AMBER) */}
-            <div style={{ marginBottom: '22px' }}>
-              <label
-                className="settings-label"
-                style={{ marginBottom: '10px', fontSize: '0.84rem' }}
-              >
-                <span>Active Brand Theme</span>
-                <span style={{ fontSize: '0.72rem', color: customAccent, fontWeight: 700 }}>
-                  Official Palette
-                </span>
-              </label>
-
+          {/* Upgrade Plan & Subscription Card */}
+          <div
+            className="settings-card"
+            style={{
+              padding: '20px 24px',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: '16px',
+              flexWrap: 'wrap',
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: '14px', flex: 1, minWidth: '220px' }}>
               <div
-                className="theme-preset-card active"
                 style={{
-                  borderColor: customAccent,
-                  boxShadow: `0 2px 10px ${customAccent}25`,
-                  cursor: 'default',
+                  width: '42px',
+                  height: '42px',
+                  borderRadius: '10px',
+                  backgroundColor: '#FEF3C7',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  flexShrink: 0,
                 }}
               >
-                <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                  <div
-                    className="theme-swatch-chip"
-                    style={{
-                      backgroundColor: customAccent,
-                      boxShadow: `0 2px 6px ${customAccent}55`,
-                    }}
-                  >
-                    <Check size={15} strokeWidth={3} />
-                  </div>
-                  <div>
-                    <div
-                      style={{
-                        fontSize: '0.88rem',
-                        fontWeight: 700,
-                        color: 'var(--owner-text-primary)',
-                      }}
-                    >
-                      {BRAND_THEME.name}
-                    </div>
-                    <div style={{ fontSize: '0.74rem', color: 'var(--owner-text-secondary)' }}>
-                      {BRAND_THEME.description}
-                    </div>
-                  </div>
-                </div>
-
-                <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                  <div
-                    style={{
-                      width: '18px',
-                      height: '18px',
-                      borderRadius: '5px',
-                      backgroundColor: BRAND_THEME.bgDark,
-                      border: '1px solid rgba(0,0,0,0.1)',
-                    }}
-                    title={`Dark Base: ${BRAND_THEME.bgDark}`}
-                  />
-                  <div
-                    style={{
-                      width: '18px',
-                      height: '18px',
-                      borderRadius: '5px',
-                      backgroundColor: BRAND_THEME.accentColor,
-                      border: '1px solid rgba(0,0,0,0.1)',
-                    }}
-                    title={`Accent: ${BRAND_THEME.accentColor}`}
-                  />
-                </div>
+                <Award size={20} color="#B45309" />
+              </div>
+              <div>
+                <h3 style={{ margin: 0, fontSize: '1.02rem', fontWeight: 800, color: '#332218' }}>
+                  {tr('Upgrade Plan & Subscription')}
+                </h3>
+                <p style={{ margin: '4px 0 0', fontSize: '0.84rem', color: '#7B6252' }}>
+                  {tr('Manage plan tiers, billing duration, and multi-branch licensing')}
+                </p>
               </div>
             </div>
+
+            <button
+              type="button"
+              onClick={() => navigate('/owner/plans')}
+              className="btn btn-primary"
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '8px',
+                padding: '10px 20px',
+                fontWeight: 700,
+                borderRadius: '10px',
+              }}
+            >
+              <Zap size={15} />
+              <span>{tr('Upgrade Plan')}</span>
+            </button>
           </div>
         </div>
       </div>
-        </>
-      )}
+
+      {/* Terminal Manager PIN & Password + Auto Backup & Operations Export */}
+      <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', marginTop: '20px' }}>
+        <div
+          style={{
+            background: '#FFFFFF',
+            borderRadius: '12px',
+            border: '1px solid var(--owner-border, #EEDFCF)',
+            boxShadow: '0 2px 6px rgba(0, 0, 0, 0.02)',
+            padding: '20px',
+            display: 'flex',
+            flexDirection: 'row',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            flexWrap: 'wrap',
+            gap: '12px',
+            textAlign: 'left',
+          }}
+        >
+          <div style={{ textAlign: 'left' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontWeight: 700, fontSize: '0.94rem', color: 'var(--owner-text-primary, #1E293B)' }}>
+              <KeyRound size={18} color="#C18553" />
+              <span>Terminal Manager PIN &amp; Password</span>
+            </div>
+            <div style={{ fontSize: '0.78rem', color: 'var(--owner-text-secondary, #64748B)', marginTop: '3px' }}>
+              Protects critical actions like deleting active orders, applying custom bill discounts, and voiding receipts.
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setIsPasswordModalOpen(true)}
+            className="btn btn-secondary btn-sm"
+            style={{ fontWeight: 700 }}
+          >
+            Change Password
+          </button>
+        </div>
+
+        <div
+          style={{
+            background: '#FFFFFF',
+            borderRadius: '12px',
+            border: '1px solid var(--owner-border, #EEDFCF)',
+            boxShadow: '0 2px 6px rgba(0, 0, 0, 0.02)',
+            padding: '20px',
+            display: 'flex',
+            flexDirection: 'row',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            flexWrap: 'wrap',
+            gap: '12px',
+            textAlign: 'left',
+          }}
+        >
+          <div style={{ textAlign: 'left' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontWeight: 700, fontSize: '0.94rem', color: 'var(--owner-text-primary, #1E293B)' }}>
+              <Download size={18} color="#059669" />
+              <span>Auto Backup &amp; Operations Export</span>
+            </div>
+            <div style={{ fontSize: '0.78rem', color: 'var(--owner-text-secondary, #64748B)', marginTop: '3px' }}>
+              Download a complete operations backup in PDF or CSV format (invoices, orders, payments, expenses, tables, menu, and GST reports).
+            </div>
+          </div>
+
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+            <button
+              type="button"
+              onClick={() => handleExportBackup('csv')}
+              disabled={exportingBackupFormat !== null}
+              className="btn btn-secondary btn-sm"
+              style={{ fontWeight: 700, display: 'flex', alignItems: 'center', gap: '6px' }}
+            >
+              <FileSpreadsheet size={14} />
+              <span>{exportingBackupFormat === 'csv' ? 'Exporting...' : 'Export CSV'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => handleExportBackup('pdf')}
+              disabled={exportingBackupFormat !== null}
+              className="btn btn-primary btn-sm"
+              style={{ fontWeight: 700, display: 'flex', alignItems: 'center', gap: '6px' }}
+            >
+              <FileText size={14} />
+              <span>{exportingBackupFormat === 'pdf' ? 'Generating...' : 'Export PDF'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={handleTriggerDailyBackupEmail}
+              disabled={backupEmailSending}
+              className="btn btn-sm"
+              style={{
+                fontWeight: 700,
+                display: 'flex',
+                alignItems: 'center',
+                gap: '6px',
+                backgroundColor: '#F0FDF4',
+                color: '#15803D',
+                border: '1px solid #BBF7D0',
+              }}
+              title="Email PDF & XLSX backup to registered users"
+            >
+              <Send size={14} color="#16A34A" />
+              <span>{backupEmailSending ? 'Dispatching Emails...' : 'Send Daily Backup Email Now'}</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+        <BankDetailsSection
+          form={bankSettingsForm}
+          onChange={(patch) => setBankSettingsForm((prev) => ({ ...prev, ...patch }))}
+          onSave={handleSaveBankSettings}
+          isSaving={isSavingBank}
+          canManage={true}
+          isMultiUserNonAdmin={false}
+          compactTop={true}
+        />
+
+        {/* Legal, Privacy & Account Deletion Section */}
+        <div
+          style={{
+            background: '#FFFFFF',
+            borderRadius: '12px',
+            border: '1px solid var(--owner-border, #EEDFCF)',
+            boxShadow: '0 2px 6px rgba(0, 0, 0, 0.02)',
+            padding: '20px',
+            marginTop: '16px',
+          }}
+        >
+          <div style={{ fontWeight: 800, fontSize: '1rem', color: 'var(--owner-text-primary, #1E293B)', marginBottom: '4px' }}>
+            Legal, Privacy &amp; Account Deletion
+          </div>
+          <div style={{ fontSize: '0.78rem', color: 'var(--owner-text-secondary, #64748B)', marginBottom: '14px' }}>
+            Access Privacy Policy, Terms &amp; Conditions, Subscription &amp; Refund Policies, or permanently delete/anonymize your account.
+          </div>
+          <LegalPrivacyTab compact={true} />
+        </div>
+      </div>
+
+      <PasswordModal
+        isOpen={isPasswordModalOpen}
+        onClose={() => setIsPasswordModalOpen(false)}
+        onSubmit={handlePasswordSubmit}
+      />
     </div>
   );
 };

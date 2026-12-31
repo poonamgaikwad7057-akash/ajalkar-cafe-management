@@ -22,8 +22,22 @@ import {
 } from '../types';
 
 export const authService = {
-  login: async (username: string, password: string): Promise<{ token: string; user: AuthUser }> => {
-    const res = await apiClient.post('/auth/login', { username, password });
+  login: async (
+    username: string,
+    password: string,
+    totpCode?: string
+  ): Promise<{
+    token?: string;
+    user?: AuthUser;
+    requiresTwoFactor?: boolean;
+    twoFactorMethod?: string;
+    maskedEmail?: string;
+  }> => {
+    const res = await apiClient.post('/auth/login', {
+      username,
+      password,
+      totpCode: totpCode || undefined,
+    });
     return res.data;
   },
   register: async (data: { username: string; password: string; fullName?: string; role?: string; businessId?: number }) => {
@@ -322,6 +336,130 @@ export const clearCafeApiCache = (businessId?: number) => {
   }).catch(() => {});
 };
 
+export interface CachedDashboardSnapshot {
+  tables: CafeTable[];
+  orders: CafeOrder[];
+  kots: CafeKOT[];
+  bills: CafeBill[];
+  menuItems: CafeMenuItem[];
+  settings: CafeSettingsConfig | null;
+  hasAnyCache: boolean;
+}
+
+export const preloadDashboardCache = async (
+  businessId = 1,
+  branchId?: number | null
+): Promise<CachedDashboardSnapshot> => {
+  const memKey = getMemKey(businessId, branchId);
+  const tablesKey = getCacheKey('tables', businessId, branchId);
+  const ordersKey = getCacheKey('orders', businessId, branchId);
+  const kotsKey = getCacheKey('kots', businessId, branchId);
+  const billsKey = getCacheKey('bills', businessId, branchId);
+  const menuKey = getCacheKey('menu_items', businessId, branchId);
+  const fullSettingsKey = `@cafe_full_settings_${businessId}`;
+
+  let tables = _cachedTables[memKey] || _cachedTables[`${businessId}`] || null;
+  let orders = _cachedOrders[memKey] || _cachedOrders[`${businessId}`] || null;
+  let kots = _cachedKOTs[memKey] || _cachedKOTs[`${businessId}`] || null;
+  let bills = _cachedBills[memKey] || _cachedBills[`${businessId}`] || null;
+  let menuItems = _cachedMenuItems[memKey] || _cachedMenuItems[`${businessId}`] || null;
+  let settings = _cachedSettings[businessId] || null;
+
+  let hasAnyCache = Boolean(
+    (tables && tables.length > 0) ||
+      (orders && orders.length > 0) ||
+      (kots && kots.length > 0) ||
+      (bills && bills.length > 0) ||
+      (menuItems && menuItems.length > 0) ||
+      settings
+  );
+
+  if (!tables || !orders || !kots || !bills || !menuItems || !settings) {
+    try {
+      const entries = await AsyncStorage.multiGet([
+        tablesKey,
+        ordersKey,
+        kotsKey,
+        billsKey,
+        menuKey,
+        fullSettingsKey,
+      ]);
+      const map: Record<string, string | null> = Object.fromEntries(entries);
+      const safeParse = <T,>(raw: string | null): T | null => {
+        if (!raw) return null;
+        try {
+          return JSON.parse(raw) as T;
+        } catch {
+          return null;
+        }
+      };
+
+      if (!tables) {
+        const parsed = safeParse<CafeTable[]>(map[tablesKey]);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          tables = parsed.map((t) =>
+            t.status === 'CLEANING'
+              ? { ...t, status: 'AVAILABLE' as const, currentOrderId: undefined, currentOrderNumber: undefined, note: undefined }
+              : t
+          );
+          _cachedTables[memKey] = tables;
+          hasAnyCache = true;
+        }
+      }
+      if (!orders) {
+        const parsed = safeParse<CafeOrder[]>(map[ordersKey]);
+        if (Array.isArray(parsed)) {
+          orders = parsed;
+          _cachedOrders[memKey] = parsed;
+          if (parsed.length > 0) hasAnyCache = true;
+        }
+      }
+      if (!kots) {
+        const parsed = safeParse<CafeKOT[]>(map[kotsKey]);
+        if (Array.isArray(parsed)) {
+          kots = parsed;
+          _cachedKOTs[memKey] = parsed;
+          if (parsed.length > 0) hasAnyCache = true;
+        }
+      }
+      if (!bills) {
+        const parsed = safeParse<CafeBill[]>(map[billsKey]);
+        if (Array.isArray(parsed)) {
+          bills = parsed;
+          _cachedBills[memKey] = parsed;
+          if (parsed.length > 0) hasAnyCache = true;
+        }
+      }
+      if (!menuItems) {
+        const parsed = safeParse<CafeMenuItem[]>(map[menuKey]);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          menuItems = parsed;
+          _cachedMenuItems[memKey] = parsed;
+          hasAnyCache = true;
+        }
+      }
+      if (!settings) {
+        const parsed = safeParse<CafeSettingsConfig>(map[fullSettingsKey]);
+        if (parsed && typeof parsed === 'object' && Object.keys(parsed).length > 0) {
+          settings = parsed;
+          _cachedSettings[businessId] = parsed;
+          hasAnyCache = true;
+        }
+      }
+    } catch {}
+  }
+
+  return {
+    tables: tables || DEFAULT_CAFE_TABLES,
+    orders: orders || [],
+    kots: kots || [],
+    bills: bills || [],
+    menuItems: menuItems || DEFAULT_CAFE_MENU_ITEMS,
+    settings,
+    hasAnyCache,
+  };
+};
+
 export const tableService = {
   getInstantTables: (businessId = 1, branchId?: number): CafeTable[] => {
     const memKey = getMemKey(businessId, branchId);
@@ -347,7 +485,7 @@ export const tableService = {
         return data;
       }
     } catch (e) {
-      console.warn('Backend getTables failed, using cached/seeded tables:', e);
+      logBackendFallback('getTables', e);
     }
 
     if (!_cachedTables[memKey]) {
@@ -743,31 +881,9 @@ export const menuService = {
         });
       }
       return created;
-    } catch (e) {
-      console.warn('Backend createMenuItem failed, saving locally to cache:', e);
-      const bId = Number(data.businessId) || 1;
-      const memKey = getMemKey(bId, data.branchId);
-      const storeKey = getCacheKey('menu_items', bId, data.branchId);
-      const localId = Date.now();
-      const localItem: CafeMenuItem = {
-        id: localId,
-        businessId: bId,
-        branchId: data.branchId || 1,
-        itemName: data.itemName || 'New Item',
-        categoryName: data.categoryName || 'Coffee',
-        price: data.price || 0,
-        vegetarian: data.vegetarian ?? true,
-        available: data.available ?? true,
-        taxRate: data.taxRate ?? 5,
-        preparationTimeMins: data.preparationTimeMins ?? 5,
-        description: data.description || '',
-        customizations: data.customizations || '[]',
-        ...data,
-      } as CafeMenuItem;
-      const currentList = _cachedMenuItems[memKey] || DEFAULT_CAFE_MENU_ITEMS;
-      _cachedMenuItems[memKey] = [localItem, ...currentList.filter((m) => m.id !== localId)];
-      AsyncStorage.setItem(storeKey, JSON.stringify(_cachedMenuItems[memKey])).catch(() => {});
-      return localItem;
+    } catch (e: any) {
+      console.warn('Backend createMenuItem failed:', e?.message || e);
+      throw e;
     }
   },
 
@@ -784,16 +900,6 @@ export const menuService = {
         action: 'UPDATE',
         timestamp: Date.now(),
         payload: updated,
-      });
-      return updated;
-    } catch (e) {
-      console.warn('Backend updateMenuItem failed, updating locally in cache:', e);
-      Object.keys(_cachedMenuItems).forEach((key) => {
-        if (_cachedMenuItems[key]) {
-          _cachedMenuItems[key] = _cachedMenuItems[key].map((m) =>
-            m.id === id ? ({ ...m, ...data } as CafeMenuItem) : m
-          );
-        }
       });
       return updated;
     } catch (e: any) {
@@ -843,7 +949,7 @@ export const orderService = {
         return data;
       }
     } catch (e) {
-      console.warn('Backend getOrders failed, using cached orders:', e);
+      logBackendFallback('getOrders', e);
     }
 
     if (!_cachedOrders[memKey] || _cachedOrders[memKey].length === 0) {
@@ -1171,21 +1277,6 @@ export const kotService = {
     if (station && station !== 'ALL') {
       fallback = fallback.filter((k) => (k as any).kitchenStation === station);
     }
-
-    if (!_cachedKOTs[memKey]) {
-      try {
-        const stored = await AsyncStorage.getItem(storeKey);
-        if (stored) {
-          const parsed = JSON.parse(stored);
-          if (Array.isArray(parsed)) _cachedKOTs[memKey] = parsed;
-        }
-      } catch {}
-    }
-
-    let fallback = _cachedKOTs[memKey] || [];
-    if (station && station !== 'ALL') {
-      fallback = fallback.filter((k) => (k as any).kitchenStation === station);
-    }
     if (status && status !== 'ALL') {
       return fallback.filter((k) => k.status === status);
     }
@@ -1240,7 +1331,7 @@ export const billService = {
         return data;
       }
     } catch (e) {
-      console.warn('Backend getBills failed, using cached bills:', e);
+      logBackendFallback('getBills', e);
     }
 
     if (!_cachedBills[memKey] || _cachedBills[memKey].length === 0) {
@@ -1583,7 +1674,7 @@ export const settingsService = {
         loadedFromBackend = true;
       }
     } catch (e) {
-      console.warn('Backend getSettings failed, using cached settings:', e);
+      logBackendFallback('getSettings', e);
     }
 
     // 2. Always check stored paymentMethodItems (preserves disabled & custom methods across refreshes)
@@ -2163,9 +2254,12 @@ export const branchService = {
       },
     ];
   },
-  getProfitAnalysis: async (businessId = 1): Promise<ProfitAnalysisResponse> => {
+  getProfitAnalysis: async (
+    businessId = 1,
+    dateParams?: { dateFilter?: string; startDate?: string; endDate?: string }
+  ): Promise<ProfitAnalysisResponse> => {
     try {
-      const res = await apiClient.get('/owner/profit-analysis', { params: { businessId } });
+      const res = await apiClient.get('/owner/profit-analysis', { params: { businessId, ...dateParams } });
       const data = res.data?.data ?? res.data;
       if (data && data.totalRevenue !== undefined) return data;
     } catch (e) {}
@@ -2192,9 +2286,12 @@ export const branchService = {
       ],
     };
   },
-  getBillingPerformance: async (businessId = 1): Promise<import('../types').PerformanceMetrics> => {
+  getBillingPerformance: async (
+    businessId = 1,
+    dateParams?: { dateFilter?: string; startDate?: string; endDate?: string }
+  ): Promise<import('../types').PerformanceMetrics> => {
     try {
-      const res = await apiClient.get('/owner/billing-performance', { params: { businessId } });
+      const res = await apiClient.get('/owner/billing-performance', { params: { businessId, ...dateParams } });
       const data = res.data?.data ?? res.data;
       if (data && (data.totalBills !== undefined || data.avgBillValue !== undefined)) return data;
     } catch (e) {}
@@ -2344,5 +2441,104 @@ export const ownerReportService = {
   deleteExpense: async (id: number, businessId = 1) => {
     const res = await apiClient.delete(`/owner/expenses/${id}`, { params: { businessId } });
     return res.data?.data === true;
+  },
+};
+
+export interface MobilePendingQrOrder {
+  id: number;
+  qrOrderRef: string;
+  businessId: number;
+  branchId?: number;
+  branchName?: string;
+  tableId?: number;
+  tableNumber?: string;
+  customerName?: string;
+  customerPhone?: string;
+  notes?: string;
+  items: Array<{
+    menuItemId: number;
+    itemName: string;
+    quantity: number;
+    unitPrice: number;
+    totalPrice: number;
+    variant?: string;
+    notes?: string;
+  }>;
+  subtotal: number;
+  taxAmount: number;
+  totalAmount: number;
+  status: string;
+  createdAt?: string;
+}
+
+export const qrOrderService = {
+  getPendingQrOrders: async (businessId = 1, branchId?: number | null): Promise<MobilePendingQrOrder[]> => {
+    try {
+      const params: any = { businessId };
+      if (branchId != null) params.branchId = branchId;
+      const res = await apiClient.get('/cafe/qr-orders/pending', { params });
+      const data = unwrapData<MobilePendingQrOrder[]>(res.data);
+      return Array.isArray(data) ? data : [];
+    } catch {
+      return [];
+    }
+  },
+
+  sendToKot: async (id: number): Promise<any> => {
+    const res = await apiClient.post(`/cafe/qr-orders/${id}/send-to-kot`, {}, { timeout: 15000 });
+    return unwrapData(res.data);
+  },
+
+  rejectQrOrder: async (id: number): Promise<any> => {
+    const res = await apiClient.post(`/cafe/qr-orders/${id}/reject`, {});
+    return unwrapData(res.data);
+  },
+};
+
+export interface MobileSupportTicketReply {
+  id: number;
+  authorUserId?: number;
+  authorName?: string;
+  isInternalNote?: boolean;
+  message: string;
+  createdAt?: string;
+}
+
+export interface MobileSupportTicket {
+  id: number;
+  ticketNumber: string;
+  businessId?: number;
+  businessName?: string;
+  branchId?: number;
+  branchName?: string;
+  subject: string;
+  description: string;
+  priority: 'LOW' | 'MEDIUM' | 'HIGH' | 'URGENT' | string;
+  status: 'OPEN' | 'IN_PROGRESS' | 'WAITING_FOR_CUSTOMER' | 'RESOLVED' | 'CLOSED' | string;
+  createdAt?: string;
+  updatedAt?: string;
+  replies?: MobileSupportTicketReply[];
+}
+
+export const supportService = {
+  listTickets: async (): Promise<MobileSupportTicket[]> => {
+    const res = await apiClient.get('/owner/support/tickets');
+    const data = unwrapData<MobileSupportTicket[]>(res.data);
+    return Array.isArray(data) ? data : [];
+  },
+
+  createTicket: async (payload: {
+    subject: string;
+    description: string;
+    priority: 'LOW' | 'MEDIUM' | 'HIGH' | 'URGENT';
+    branchId?: number;
+  }): Promise<MobileSupportTicket> => {
+    const res = await apiClient.post('/owner/support/tickets', payload);
+    return unwrapData<MobileSupportTicket>(res.data);
+  },
+
+  replyTicket: async (ticketId: number, message: string): Promise<MobileSupportTicket> => {
+    const res = await apiClient.post(`/owner/support/tickets/${ticketId}/reply`, { message });
+    return unwrapData<MobileSupportTicket>(res.data);
   },
 };

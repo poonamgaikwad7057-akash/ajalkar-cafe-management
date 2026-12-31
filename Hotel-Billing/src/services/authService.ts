@@ -14,6 +14,10 @@ export interface RegisterPayload {
   address?: string;
   city?: string;
   state?: string;
+  termsAccepted?: boolean;
+  privacyAccepted?: boolean;
+  legalVersion?: string;
+  consentSource?: string;
 }
 
 const MOCK_USER: User = {

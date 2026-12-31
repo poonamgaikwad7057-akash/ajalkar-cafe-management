@@ -187,6 +187,9 @@ h1, h2, h3, h4, h5, h6 {
 .sidebar {
   width: 256px;
   height: 100vh;
+  position: sticky;
+  top: 0;
+  align-self: flex-start;
   background-color: var(--surface-sidebar);
   color: var(--text-primary);
   display: flex;
@@ -809,9 +812,9 @@ h1, h2, h3, h4, h5, h6 {
 }
 
 .modal-footer {
-  padding: 12px 20px;
-  border-top: 1px solid var(--border-default);
-  background-color: var(--surface-sidebar);
+  padding: 14px 20px;
+  border-top: 1px solid #EEDFCF;
+  background-color: #FAF6F0;
   display: flex;
   align-items: center;
   justify-content: flex-end;

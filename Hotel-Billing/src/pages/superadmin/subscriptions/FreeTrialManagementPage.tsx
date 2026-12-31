@@ -1,15 +1,16 @@
 import React, { useEffect, useState, useCallback } from 'react';
-import { Clock, RefreshCw, ArrowRight, XCircle, PlusCircle } from 'lucide-react';
+import { Clock, RefreshCw, ArrowRight, XCircle } from 'lucide-react';
 import { superAdminApi } from '../../../services/superAdminApi';
 import { notifySuperAdminSync, useSuperAdminLiveSync } from '../../../services/superAdminSync';
 import { PageResponse, PlatformApiResponse } from '../../../types/superAdmin';
 import { useToast } from '../../../context/ToastContext';
-import { SaModal, SaConfirmModal, SaPagination, saCardStyle, saInputStyle, saPrimaryBtn, saSecondaryBtn } from '../components/SuperAdminUI';
+import { SaModal, SaConfirmModal, SaPagination, SaInfoGrid, saCardStyle, saInputStyle, saPrimaryBtn, saSecondaryBtn } from '../components/SuperAdminUI';
 
 interface TrialRow {
   id: number;
   businessId: number;
   businessName: string;
+  customerName?: string;
   branchId: number;
   branchName: string;
   productName: string;
@@ -40,7 +41,7 @@ const calcDaysRemaining = (expiresIso?: string | null) => {
   return Math.max(0, Math.ceil(diff / (1000 * 60 * 60 * 24)));
 };
 
-export const FreeTrialManagementPage: React.FC = () => {
+export const FreeTrialManagementPage: React.FC<{ embedded?: boolean }> = ({ embedded = false }) => {
   const { showToast } = useToast();
   const [rows, setRows] = useState<TrialRow[]>([]);
   const [paidPlans, setPaidPlans] = useState<PlanOption[]>([]);
@@ -93,23 +94,6 @@ export const FreeTrialManagementPage: React.FC = () => {
   useSuperAdminLiveSync(() => {
     void loadTrials(true);
   }, [loadTrials]);
-
-  const handleExtend14Days = async (row: TrialRow) => {
-    setBusyId(row.id);
-    try {
-      await superAdminApi.post(`/superadmin/subscriptions/${row.id}/extend`, {
-        extendDays: 14,
-        notes: 'Extended by +14 days from Free Trial Management',
-      });
-      showToast('success', `Extended trial for "${row.businessName}" by +14 days`);
-      notifySuperAdminSync('SUBSCRIPTION_UPDATED', { businessId: row.businessId });
-      loadTrials(true);
-    } catch (err: any) {
-      showToast('error', err?.message || 'Failed to extend trial');
-    } finally {
-      setBusyId(null);
-    }
-  };
 
   const openConvertModal = (row: TrialRow) => {
     setConvertRow(row);
@@ -165,12 +149,14 @@ export const FreeTrialManagementPage: React.FC = () => {
   return (
     <div>
       {/* Header */}
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px', marginBottom: '20px' }}>
-        <div>
-          <h1 style={{ margin: 0, fontSize: '24px', fontWeight: 700, color: '#0F172A', display: 'flex', alignItems: 'center', gap: '10px' }}>
-            <Clock size={24} color="#4F46E5" /> Free Trial Management (28-Day Engine)
-          </h1>
-        </div>
+      <div style={{ display: 'flex', justifyContent: embedded ? 'flex-end' : 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px', marginBottom: '20px' }}>
+        {!embedded && (
+          <div>
+            <h1 style={{ margin: 0, fontSize: '24px', fontWeight: 700, color: '#0F274D', display: 'flex', alignItems: 'center', gap: '10px' }}>
+              <Clock size={24} color="#14376E" /> Free Trial Management (28-Day Engine)
+            </h1>
+          </div>
+        )}
         <button
           type="button"
           title="Refresh"
@@ -183,10 +169,10 @@ export const FreeTrialManagementPage: React.FC = () => {
       </div>
 
       {/* Summary Strip */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 200px), 1fr))', gap: '14px', marginBottom: '18px' }}>
+      <div className="sa-grid-3" style={{ marginBottom: '18px' }}>
         <div style={{ ...saCardStyle, padding: '14px 18px' }}>
           <div style={{ fontSize: '12.5px', fontWeight: 600, color: '#475569' }}>ACTIVE FREE TRIALS</div>
-          <div style={{ fontSize: '24px', fontWeight: 800, color: '#4F46E5', marginTop: '4px' }}>{totalElements}</div>
+          <div style={{ fontSize: '24px', fontWeight: 800, color: '#14376E', marginTop: '4px' }}>{totalElements}</div>
         </div>
         <div style={{ ...saCardStyle, padding: '14px 18px' }}>
           <div style={{ fontSize: '12.5px', fontWeight: 600, color: '#475569' }}>EXPIRING WITHIN 7 DAYS</div>
@@ -194,7 +180,7 @@ export const FreeTrialManagementPage: React.FC = () => {
         </div>
         <div style={{ ...saCardStyle, padding: '14px 18px' }}>
           <div style={{ fontSize: '12.5px', fontWeight: 600, color: '#475569' }}>AVAILABLE PAID PLANS</div>
-          <div style={{ fontSize: '24px', fontWeight: 800, color: '#0F172A', marginTop: '4px' }}>{paidPlans.length}</div>
+          <div style={{ fontSize: '24px', fontWeight: 800, color: '#0F274D', marginTop: '4px' }}>{paidPlans.length}</div>
         </div>
       </div>
 
@@ -204,9 +190,7 @@ export const FreeTrialManagementPage: React.FC = () => {
           <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: '14px' }}>
             <thead>
               <tr style={{ background: '#F8FAFC', borderBottom: '1px solid #E2E8F0', textAlign: 'center', color: '#475569', fontSize: '12.5px', letterSpacing: '0.03em' }}>
-                <th style={{ padding: '12px 14px', textAlign: 'center' }}>BUSINESS</th>
-                <th style={{ padding: '12px 14px', textAlign: 'center' }}>PRODUCT</th>
-                <th style={{ padding: '12px 14px', textAlign: 'center' }}>BRANCH</th>
+                <th style={{ padding: '12px 14px', textAlign: 'center' }}>CUSTOMER</th>
                 <th style={{ padding: '12px 14px', textAlign: 'center' }}>STARTED ON</th>
                 <th style={{ padding: '12px 14px', textAlign: 'center' }}>DAYS REMAINING</th>
                 <th style={{ padding: '12px 14px', textAlign: 'center' }}>ACTIONS</th>
@@ -214,18 +198,16 @@ export const FreeTrialManagementPage: React.FC = () => {
             </thead>
             <tbody>
               {loading ? (
-                <tr><td colSpan={6} style={{ padding: '32px', textAlign: 'center', color: '#475569' }}>Loading free trials...</td></tr>
+                <tr><td colSpan={4} style={{ padding: '32px', textAlign: 'center', color: '#475569' }}>Loading free trials...</td></tr>
               ) : rows.length === 0 ? (
-                <tr><td colSpan={6} style={{ padding: '32px', textAlign: 'center', color: '#475569' }}>No active free trials right now.</td></tr>
+                <tr><td colSpan={4} style={{ padding: '32px', textAlign: 'center', color: '#475569' }}>No active free trials right now.</td></tr>
               ) : rows.map((r) => {
                 const daysLeft = calcDaysRemaining(r.expiresAtUtc);
                 const badgeBg = daysLeft <= 5 ? '#FEE2E2' : daysLeft <= 10 ? '#FEF3C7' : '#DBEAFE';
                 const badgeColor = daysLeft <= 5 ? '#991B1B' : daysLeft <= 10 ? '#92400E' : '#1E40AF';
                 return (
                   <tr key={r.id} style={{ borderBottom: '1px solid #F1F5F9', textAlign: 'center' }}>
-                    <td style={{ padding: '12px 14px', fontWeight: 700, color: '#0F172A', textAlign: 'center' }}>{r.businessName}</td>
-                    <td style={{ padding: '12px 14px', color: '#4F46E5', fontWeight: 600, textAlign: 'center' }}>{r.productName || 'Cafe Management System'}</td>
-                    <td style={{ padding: '12px 14px', color: '#334155', textAlign: 'center' }}>{r.branchName}</td>
+                    <td style={{ padding: '12px 14px', fontWeight: 700, color: '#0F274D', textAlign: 'center' }}>{r.customerName || r.businessName}</td>
                     <td style={{ padding: '12px 14px', color: '#475569', textAlign: 'center' }}>{fmtShortDate(r.startsAtUtc)}</td>
                     <td style={{ padding: '12px 14px', textAlign: 'center' }}>
                       <span style={{
@@ -244,21 +226,6 @@ export const FreeTrialManagementPage: React.FC = () => {
                     </td>
                     <td style={{ padding: '12px 14px', textAlign: 'center' }}>
                       <div style={{ display: 'flex', gap: '8px', justifyContent: 'center', flexWrap: 'wrap' }}>
-                        <button
-                          type="button"
-                          disabled={busyId === r.id}
-                          onClick={() => handleExtend14Days(r)}
-                          style={{
-                            ...saSecondaryBtn,
-                            padding: '6px 10px',
-                            fontSize: '12.5px',
-                            background: '#EEF2FF',
-                            borderColor: '#C7D2FE',
-                            color: '#3730A3',
-                          }}
-                        >
-                          <PlusCircle size={13} /> +14 Days
-                        </button>
                         <button
                           type="button"
                           disabled={busyId === r.id}
@@ -301,9 +268,13 @@ export const FreeTrialManagementPage: React.FC = () => {
       {/* Convert to Paid Plan Modal */}
       <SaModal open={Boolean(convertRow)} title={`Convert Trial to Paid Plan: ${convertRow?.businessName || ''}`} onClose={() => setConvertRow(null)} maxWidth="480px">
         <form onSubmit={handleConvertToPaid}>
-          <div style={{ padding: '10px 12px', borderRadius: '8px', background: '#F8FAFC', border: '1px solid #E2E8F0', marginBottom: '14px', fontSize: '13.5px', color: '#334155' }}>
-            <strong>Branch:</strong> {convertRow?.branchName}<br />
-            <strong>Days Remaining:</strong> {calcDaysRemaining(convertRow?.expiresAtUtc)} Day(s)
+          <div style={{ marginBottom: '14px' }}>
+            <SaInfoGrid
+              fields={[
+                { label: 'Customer', value: convertRow?.customerName || convertRow?.businessName || '—' },
+                { label: 'Trial Days Remaining', value: `${calcDaysRemaining(convertRow?.expiresAtUtc)} Day(s)` },
+              ]}
+            />
           </div>
           <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', marginBottom: '16px' }}>
             <div>
@@ -345,7 +316,7 @@ export const FreeTrialManagementPage: React.FC = () => {
         title="End Free Trial"
         danger
         confirmLabel="End Trial"
-        message={confirmEndRow ? `End free trial for "${confirmEndRow.businessName}" (${confirmEndRow.branchName})? Operational access will be blocked until a paid plan is applied.` : ''}
+        message={confirmEndRow ? `End free trial for "${confirmEndRow.businessName}"? Operational access will be blocked until a paid plan is applied.` : ''}
         onCancel={() => setConfirmEndRow(null)}
         onConfirm={() => void confirmEndTrialAction()}
       />

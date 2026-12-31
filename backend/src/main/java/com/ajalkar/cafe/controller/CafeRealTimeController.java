@@ -42,7 +42,9 @@ public class CafeRealTimeController {
             jwt = authHeader.substring(7);
         }
 
+        boolean validTokenPresent = false;
         if (jwt != null && !jwt.isBlank() && jwtTokenProvider.validateToken(jwt)) {
+            validTokenPresent = true;
             try {
                 Long tokenBizId = jwtTokenProvider.getBusinessIdFromToken(jwt);
                 if (tokenBizId != null) effBusinessId = tokenBizId;
@@ -70,6 +72,11 @@ public class CafeRealTimeController {
                 log.debug("Token parsing in SSE subscription: {}", e.getMessage());
             }
         }
+        if (!validTokenPresent) {
+            throw new org.springframework.web.server.ResponseStatusException(
+                    org.springframework.http.HttpStatus.UNAUTHORIZED,
+                    "Valid authentication token is required for real-time stream.");
+        }
 
         return realTimeSyncService.registerClient(effBusinessId, effBranchId, role);
     }
@@ -77,6 +84,8 @@ public class CafeRealTimeController {
     @PostMapping("/broadcast")
     @Operation(summary = "Publish a real-time event to connected branches and admin panels")
     public ResponseEntity<ApiResponse<Boolean>> broadcastEvent(@RequestBody RealTimeEventDto event) {
+        Long effBizId = com.ajalkar.cafe.security.SecurityUtils.validateAndGetBusinessId(event.getBusinessId());
+        event.setBusinessId(effBizId);
         if (event.getTimestamp() == null) {
             event.setTimestamp(System.currentTimeMillis());
         }

@@ -20,6 +20,9 @@ public class CafeAuthController {
     private final CafeAuthService authService;
     private final CafePasswordResetService passwordResetService;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.ajalkar.cafe.platform.security.RateLimitService rateLimitService;
+
     @PostMapping("/login")
     public ResponseEntity<LoginResponseDto> login(@Valid @RequestBody LoginRequestDto request) {
         return ResponseEntity.ok(authService.login(request));
@@ -31,7 +34,15 @@ public class CafeAuthController {
     }
 
     @PostMapping("/forgot-password/send-otp")
-    public ResponseEntity<ApiResponse<Map<String, Object>>> sendForgotPasswordOtp(@Valid @RequestBody ForgotPasswordRequestDto request) {
+    public ResponseEntity<ApiResponse<Map<String, Object>>> sendForgotPasswordOtp(
+            @Valid @RequestBody ForgotPasswordRequestDto request,
+            jakarta.servlet.http.HttpServletRequest httpRequest) {
+        String ip = httpRequest != null && httpRequest.getRemoteAddr() != null ? httpRequest.getRemoteAddr() : "local";
+        if (rateLimitService != null && !rateLimitService.allow("tenant_otp:" + ip, 5, 60_000L)) {
+            throw new org.springframework.web.server.ResponseStatusException(
+                    org.springframework.http.HttpStatus.TOO_MANY_REQUESTS,
+                    "Too many OTP requests. Please wait a minute before retrying.");
+        }
         return ResponseEntity.ok(passwordResetService.sendOtp(request));
     }
 

@@ -18,6 +18,7 @@ public class PlatformOperationsDto {
         private String ticketNumber;
         private Long businessId;
         private String businessName;
+        private String customerName;
         private Long branchId;
         private String branchName;
         private Long createdByUserId;
@@ -99,6 +100,7 @@ public class PlatformOperationsDto {
         private String channel;
         private Long businessId;
         private String businessName;
+        private String customerName;
         private Long branchId;
         private String recipientAddress;
         private String title;
@@ -144,6 +146,7 @@ public class PlatformOperationsDto {
         private String role;
         private Long businessId;
         private String businessName;
+        private String customerName;
         private Long branchId;
         private String productCode;
         private String module;

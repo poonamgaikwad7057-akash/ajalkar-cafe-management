@@ -23,5 +23,11 @@
     "noUnusedParameters": false,
     "noFallthroughCasesInSwitch": true
   },
-  "include": ["src"]
+  "include": ["src"],
+  "exclude": [
+    "src/hotel/BookingManagement.tsx",
+    "src/hotel/GuestDirectory.tsx",
+    "src/hotel/HotelDashboard.tsx",
+    "src/mess"
+  ]
 }

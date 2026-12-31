@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { branchService } from '../services/branchService';
 import { useRealTimeSync } from '../services/realTimeSyncService';
+import { notifySuperAdminSync } from '../services/superAdminSync';
 import { CafeBranch, CreateBranchRequest } from '../types';
 import { useAuth } from '../context/AuthContext';
 import { getActiveBusinessId } from '../services/cafeService';
@@ -107,6 +108,7 @@ export const getBranchFieldErrors = (
   data: {
     branchName: string;
     phone?: string;
+    email?: string;
     managerName?: string;
     city?: string;
     state?: string;
@@ -144,6 +146,18 @@ export const getBranchFieldErrors = (
       } else if (!/^[6-9]\d{9}$/.test(cleanPhone)) {
         errors.phone = 'Must be a valid 10-digit mobile number starting with 6, 7, 8, or 9';
       }
+    }
+  }
+
+  // Branch Email - validated when entered or submitted
+  const hasEmailInput = Boolean(data.email && data.email.trim().length > 0);
+  if (isSubmitted || touched.email || hasEmailInput) {
+    if (!data.email || !data.email.trim()) {
+      if (isSubmitted || touched.email) {
+        errors.email = 'Branch Email Address is required';
+      }
+    } else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(data.email.trim())) {
+      errors.email = 'Please enter a valid email address (e.g. branch@cafe.com)';
     }
   }
 
@@ -309,6 +323,7 @@ export const BranchManagementModule: React.FC = () => {
     city: 'Pune',
     state: 'Maharashtra',
     phone: '',
+    email: '',
     managerName: '',
     adminUsername: '',
     adminPassword: '',
@@ -332,6 +347,7 @@ export const BranchManagementModule: React.FC = () => {
     city: 'Pune',
     state: 'Maharashtra',
     phone: '',
+    email: '',
     managerName: '',
     adminUsername: '',
     adminPassword: '',
@@ -373,6 +389,7 @@ export const BranchManagementModule: React.FC = () => {
       city: branch.city || 'Pune',
       state: branch.state || 'Maharashtra',
       phone: branch.phone || '',
+      email: branch.email || '',
       managerName: branch.managerName || '',
       adminUsername: branch.adminUsername || '',
       adminPassword: '',
@@ -555,6 +572,8 @@ export const BranchManagementModule: React.FC = () => {
         bc.close();
       } catch {}
 
+      notifySuperAdminSync('BRANCH_UPDATED', { businessId, branchId: branchToDelete.id, action: 'DELETE' });
+
       try {
         localStorage.setItem(
           'ajalkar_branch_deactivated',
@@ -568,6 +587,7 @@ export const BranchManagementModule: React.FC = () => {
     }
 
     setBranchToDeactivate(null);
+    notifySuperAdminSync('BRANCH_STATUS_CHANGED', { businessId, branchId, status: newStatus });
   };
 
   const handleDeleteClick = (branch: CafeBranch) => {
@@ -629,6 +649,8 @@ export const BranchManagementModule: React.FC = () => {
         bc.close();
       } catch {}
 
+      notifySuperAdminSync('BRANCH_UPDATED', { businessId, branchId: branchToDelete.id, action: 'DELETE' });
+
       try {
         localStorage.setItem(
           'ajalkar_branch_deleted',
@@ -660,6 +682,7 @@ export const BranchManagementModule: React.FC = () => {
     setEditTouched({
       branchName: true,
       phone: true,
+      email: true,
       managerName: true,
       city: true,
       state: true,
@@ -710,6 +733,7 @@ export const BranchManagementModule: React.FC = () => {
               city: editForm.city,
               state: editForm.state,
               phone: editForm.phone,
+              email: editForm.email,
               managerName: editForm.managerName,
               adminUsername: assignedUsername,
               adminPassword: assignedPassword,
@@ -722,6 +746,7 @@ export const BranchManagementModule: React.FC = () => {
       });
 
       setEditingBranch(null);
+      notifySuperAdminSync('BRANCH_UPDATED', { businessId, branchId: editingBranch.id, action: 'UPDATE' });
     } catch (err: any) {
       setEditErrorMsg(err?.message || 'Failed to update branch details');
     } finally {
@@ -735,6 +760,7 @@ export const BranchManagementModule: React.FC = () => {
     setTouched({
       branchName: true,
       phone: true,
+      email: true,
       managerName: true,
       city: true,
       state: true,
@@ -810,6 +836,7 @@ export const BranchManagementModule: React.FC = () => {
       });
 
       setIsModalOpen(false);
+      notifySuperAdminSync('BRANCH_UPDATED', { businessId, branchId: createdBranch?.id, action: 'CREATE' });
       setShowPassword(false);
       setForm({
         branchName: '',
@@ -1531,36 +1558,46 @@ export const BranchManagementModule: React.FC = () => {
                   )}
                 </div>
 
-                <div className="owner-form-row">
-                  <div className="owner-form-group">
-                    <label htmlFor="branchOutletCode">Branch Code</label>
-                    <input
-                      id="branchOutletCode"
-                      type="text"
-                      placeholder="e.g. CAFE-BNR-04"
-                      value={form.branchCode}
-                      onChange={(e) => setForm({ ...form, branchCode: e.target.value })}
-                    />
-                  </div>
-                  <div className="owner-form-group">
-                    <label htmlFor="branchContactPhone">Contact Phone Number *</label>
-                    <input
-                      id="branchContactPhone"
-                      type="tel"
-                      maxLength={10}
-                      placeholder="e.g. 9876543210"
-                      value={form.phone}
-                      onChange={(e) => setForm({ ...form, phone: e.target.value.replace(/\D/g, '').slice(0, 10) })}
-                      onBlur={() => setTouched((prev) => ({ ...prev, phone: true }))}
-                      className={createFieldErrors.phone ? 'has-error' : ''}
-                    />
-                    {createFieldErrors.phone && (
-                      <div className="owner-field-error">
-                        <AlertTriangle size={13} />
-                        <span>{createFieldErrors.phone}</span>
-                      </div>
-                    )}
-                  </div>
+                <div className="owner-form-group">
+                  <label htmlFor="branchContactPhone">Contact Phone Number *</label>
+                  <input
+                    id="branchContactPhone"
+                    type="tel"
+                    maxLength={10}
+                    placeholder="e.g. 9876543210"
+                    value={form.phone}
+                    onChange={(e) => setForm({ ...form, phone: e.target.value.replace(/\D/g, '').slice(0, 10) })}
+                    onBlur={() => setTouched((prev) => ({ ...prev, phone: true }))}
+                    className={createFieldErrors.phone ? 'has-error' : ''}
+                    style={{ width: '100%' }}
+                  />
+                  {createFieldErrors.phone && (
+                    <div className="owner-field-error">
+                      <AlertTriangle size={13} />
+                      <span>{createFieldErrors.phone}</span>
+                    </div>
+                  )}
+                </div>
+
+                <div className="owner-form-group">
+                  <label htmlFor="branchContactEmail">Branch Email *</label>
+                  <input
+                    id="branchContactEmail"
+                    type="email"
+                    required
+                    placeholder="e.g. baner.branch@ajalkarcafe.com"
+                    value={form.email || ''}
+                    onChange={(e) => setForm({ ...form, email: e.target.value })}
+                    onBlur={() => setTouched((prev) => ({ ...prev, email: true }))}
+                    className={createFieldErrors.email ? 'has-error' : ''}
+                    style={{ width: '100%' }}
+                  />
+                  {createFieldErrors.email && (
+                    <div className="owner-field-error">
+                      <AlertTriangle size={13} />
+                      <span>{createFieldErrors.email}</span>
+                    </div>
+                  )}
                 </div>
 
                 <div className="owner-form-group">
@@ -1949,6 +1986,26 @@ export const BranchManagementModule: React.FC = () => {
                     <div className="owner-field-error">
                       <AlertTriangle size={13} />
                       <span>{editFieldErrors.managerName}</span>
+                    </div>
+                  )}
+                </div>
+
+                <div className="owner-form-group">
+                  <label htmlFor="editBranchEmail">Branch Email *</label>
+                  <input
+                    id="editBranchEmail"
+                    type="email"
+                    required
+                    placeholder="e.g. baner.branch@ajalkarcafe.com"
+                    value={editForm.email || ''}
+                    onChange={(e) => setEditForm({ ...editForm, email: e.target.value })}
+                    onBlur={() => setEditTouched((prev) => ({ ...prev, email: true }))}
+                    className={editFieldErrors.email ? 'has-error' : ''}
+                  />
+                  {editFieldErrors.email && (
+                    <div className="owner-field-error">
+                      <AlertTriangle size={13} />
+                      <span>{editFieldErrors.email}</span>
                     </div>
                   )}
                 </div>

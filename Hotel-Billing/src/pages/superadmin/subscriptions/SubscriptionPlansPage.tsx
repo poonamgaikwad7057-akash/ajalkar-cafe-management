@@ -1,10 +1,10 @@
 import React, { useEffect, useState, useCallback } from 'react';
-import { ReceiptIndianRupee, Plus, Edit2, CheckSquare, RefreshCw } from 'lucide-react';
+import { ReceiptIndianRupee, Plus, Edit2, CheckSquare, RefreshCw, Trash2, Power } from 'lucide-react';
 import { superAdminApi } from '../../../services/superAdminApi';
 import { notifySuperAdminSync, useSuperAdminLiveSync } from '../../../services/superAdminSync';
 import { PlatformApiResponse } from '../../../types/superAdmin';
 import { useToast } from '../../../context/ToastContext';
-import { SaModal, SaStatusBadge, saCardStyle, saInputStyle, saPrimaryBtn, saSecondaryBtn } from '../components/SuperAdminUI';
+import { SaModal, SaConfirmModal, SaStatusBadge, saCardStyle, saInputStyle, saPrimaryBtn, saSecondaryBtn } from '../components/SuperAdminUI';
 
 interface PlanRow {
   id: number;
@@ -38,7 +38,7 @@ interface ModuleItem {
 
 const ALL_PERMS = ['VIEW', 'CREATE', 'UPDATE', 'DELETE', 'EXPORT', 'MANAGE'] as const;
 
-export const SubscriptionPlansPage: React.FC = () => {
+export const SubscriptionPlansPage: React.FC<{ embedded?: boolean }> = ({ embedded = false }) => {
   const { showToast } = useToast();
   const [plans, setPlans] = useState<PlanRow[]>([]);
   const [cafeModules, setCafeModules] = useState<ModuleItem[]>([]);
@@ -51,6 +51,7 @@ export const SubscriptionPlansPage: React.FC = () => {
   const [featPlan, setFeatPlan] = useState<PlanRow | null>(null);
   const [featMap, setFeatMap] = useState<Record<number, { active: boolean; perms: string[] }>>({});
   const [featSaving, setFeatSaving] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<PlanRow | null>(null);
 
   const [form, setForm] = useState({
     code: '',
@@ -63,7 +64,7 @@ export const SubscriptionPlansPage: React.FC = () => {
     discountAmount: '0',
     taxInclusive: false,
     userLimit: '25',
-    branchEligibility: 'PER_BRANCH',
+    branchEligibility: 'ALL_BRANCHES',
     description: '',
     status: 'ACTIVE',
   });
@@ -109,7 +110,7 @@ export const SubscriptionPlansPage: React.FC = () => {
     setForm({
       code: '', name: '', planType: 'YEARLY', durationDays: '365', durationMonths: '12',
       basePrice: '2999', gstRate: '18', discountAmount: '0', taxInclusive: false,
-      userLimit: '25', branchEligibility: 'PER_BRANCH', description: '', status: 'ACTIVE',
+      userLimit: '25', branchEligibility: 'ALL_BRANCHES', description: '', status: 'ACTIVE',
     });
     setModalOpen(true);
   };
@@ -127,7 +128,7 @@ export const SubscriptionPlansPage: React.FC = () => {
       discountAmount: String(p.discountAmount || 0),
       taxInclusive: Boolean(p.taxInclusive),
       userLimit: String(p.userLimit),
-      branchEligibility: p.branchEligibility || 'PER_BRANCH',
+      branchEligibility: p.branchEligibility || 'ALL_BRANCHES',
       description: p.description || '',
       status: p.status || 'ACTIVE',
     });
@@ -236,6 +237,31 @@ export const SubscriptionPlansPage: React.FC = () => {
     }
   };
 
+  const handleToggleStatus = async (p: PlanRow) => {
+    const nextActive = p.status !== 'ACTIVE';
+    try {
+      await superAdminApi.patch(`/superadmin/plans/${p.id}/status`, null, { params: { active: nextActive } });
+      showToast('success', `Plan "${p.name}" ${nextActive ? 'activated' : 'deactivated'}`);
+      notifySuperAdminSync('SUBSCRIPTION_UPDATED', { action: 'PLAN_STATUS_UPDATED' });
+      loadPlans(true);
+    } catch (err: any) {
+      showToast('error', err?.response?.data?.message || err?.message || 'Failed to update plan status');
+    }
+  };
+
+  const handleConfirmDelete = async () => {
+    if (!deleteTarget) return;
+    try {
+      await superAdminApi.delete(`/superadmin/plans/${deleteTarget.id}`);
+      showToast('success', `Plan "${deleteTarget.name}" deleted`);
+      notifySuperAdminSync('SUBSCRIPTION_UPDATED', { action: 'PLAN_DELETED' });
+      setDeleteTarget(null);
+      loadPlans(true);
+    } catch (err: any) {
+      showToast('error', err?.response?.data?.message || err?.message || 'Cannot delete plan in use');
+    }
+  };
+
   const filteredPlans = plans.filter((p) => {
     const pc = String(p.productCode || p.code || p.name || '').toUpperCase();
     return !pc.includes('HOTEL') && !pc.includes('MESS');
@@ -243,12 +269,14 @@ export const SubscriptionPlansPage: React.FC = () => {
 
   return (
     <div>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '20px', flexWrap: 'wrap', gap: '12px' }}>
-        <div>
-          <h1 style={{ margin: 0, fontSize: '24px', fontWeight: 700, color: '#0F172A', display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <ReceiptIndianRupee size={24} color="#4F46E5" /> Cafe Subscription Plans Catalog
-          </h1>
-        </div>
+      <div style={{ display: 'flex', justifyContent: embedded ? 'flex-end' : 'space-between', alignItems: 'center', marginBottom: '20px', flexWrap: 'wrap', gap: '12px' }}>
+        {!embedded && (
+          <div>
+            <h1 style={{ margin: 0, fontSize: '24px', fontWeight: 700, color: '#0F274D', display: 'flex', alignItems: 'center', gap: '8px' }}>
+              <ReceiptIndianRupee size={24} color="#14376E" /> Cafe Subscription Plans Catalog
+            </h1>
+          </div>
+        )}
         <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
           <button
             type="button"
@@ -272,9 +300,8 @@ export const SubscriptionPlansPage: React.FC = () => {
           No Cafe subscription plans found.
         </div>
       ) : (
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 210px), 1fr))', gap: '14px', alignItems: 'stretch' }}>
+        <div className="sa-grid-4" style={{ alignItems: 'stretch' }}>
           {filteredPlans.map((p) => {
-            const productLabel = 'CAFE';
             const billingInterval =
               p.planType === 'LIFETIME'
                 ? 'One-Time (Lifetime)'
@@ -283,19 +310,19 @@ export const SubscriptionPlansPage: React.FC = () => {
                 : p.durationMonths
                 ? `${p.durationMonths} Months`
                 : `${p.durationDays || 365} Days`;
-            const maxBranches = p.branchEligibility === 'ALL_BRANCHES' ? 'Unlimited' : '1 Branch (Per-Branch)';
+            const coverageLabel = 'Business-Wide (All Branches)';
             return (
               <div key={p.id} style={{ ...saCardStyle, padding: '16px', display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}>
                 <div>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px', gap: '6px' }}>
-                    <span style={{ fontSize: '11px', fontWeight: 700, padding: '3px 8px', borderRadius: '999px', background: '#EEF2FF', color: '#3730A3' }}>
-                      {productLabel} • {p.planType}
+                    <span style={{ fontSize: '11px', fontWeight: 700, padding: '3px 8px', borderRadius: '999px', background: '#EBF1FA', color: '#0F274D' }}>
+                      {p.planType}
                     </span>
                     <SaStatusBadge status={p.status} />
                   </div>
-                  <h3 style={{ margin: '0 0 4px', fontSize: '16px', fontWeight: 700, color: '#0F172A' }}>{p.name}</h3>
+                  <h3 style={{ margin: '0 0 4px', fontSize: '16px', fontWeight: 700, color: '#0F274D' }}>{p.name}</h3>
                   <div style={{ fontSize: '12px', color: '#64748B', marginBottom: '10px' }}>Code: {p.code}</div>
-                  <div style={{ fontSize: '22px', fontWeight: 800, color: '#4F46E5', marginBottom: '4px' }}>
+                  <div style={{ fontSize: '22px', fontWeight: 800, color: '#14376E', marginBottom: '4px' }}>
                     ₹{Number(p.finalPrice).toLocaleString('en-IN')}
                     <span style={{ fontSize: '11.5px', fontWeight: 600, color: '#64748B', marginLeft: '5px' }}>
                       (+ {p.gstRate ?? 18}% GST)
@@ -313,45 +340,57 @@ export const SubscriptionPlansPage: React.FC = () => {
                       <div style={{ fontWeight: 700 }}>{billingInterval}</div>
                     </div>
                     <div>
-                      <div style={{ color: '#64748B', fontSize: '11px' }}>Branches</div>
-                      <div style={{ fontWeight: 700 }}>{maxBranches}</div>
+                      <div style={{ color: '#64748B', fontSize: '11px' }}>Coverage</div>
+                      <div style={{ fontWeight: 700 }}>{coverageLabel}</div>
                     </div>
                     <div style={{ gridColumn: '1 / -1' }}>
-                      <div style={{ color: '#64748B', fontSize: '11px' }}>Max Users per Branch</div>
+                      <div style={{ color: '#64748B', fontSize: '11px' }}>User Limit</div>
                       <div style={{ fontWeight: 700 }}>{p.userLimit} Users</div>
                     </div>
                   </div>
                 </div>
-                <div style={{ display: 'flex', gap: '6px', marginTop: '12px' }}>
+                <div style={{ display: 'flex', gap: '6px', marginTop: '12px', flexWrap: 'wrap' }}>
                   <button type="button" onClick={() => openEdit(p)} style={{ ...saSecondaryBtn, flex: 1, justifyContent: 'center', padding: '7px 8px', fontSize: '12.5px' }}>
                     <Edit2 size={13} /> Edit
                   </button>
                   <button type="button" onClick={() => openPlanModules(p)} style={{ ...saPrimaryBtn, flex: 1, justifyContent: 'center', fontSize: '12.5px', padding: '7px 8px' }}>
-                    <CheckSquare size={13} /> Modules
+                    <CheckSquare size={13} /> Features
+                  </button>
+                </div>
+                <div style={{ display: 'flex', gap: '6px', marginTop: '6px' }}>
+                  <button
+                    type="button"
+                    onClick={() => void handleToggleStatus(p)}
+                    style={{
+                      ...saSecondaryBtn,
+                      flex: 1,
+                      justifyContent: 'center',
+                      padding: '6px 8px',
+                      fontSize: '12px',
+                      color: p.status === 'ACTIVE' ? '#B45309' : '#047857',
+                    }}
+                  >
+                    <Power size={13} /> {p.status === 'ACTIVE' ? 'Deactivate' : 'Activate'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setDeleteTarget(p)}
+                    title="Delete unused plan"
+                    style={{
+                      ...saSecondaryBtn,
+                      padding: '6px 10px',
+                      fontSize: '12px',
+                      color: '#B91C1C',
+                      borderColor: '#FECACA',
+                      background: '#FEF2F2',
+                    }}
+                  >
+                    <Trash2 size={13} />
                   </button>
                 </div>
               </div>
             );
           })}
-
-          {/* Custom Plan Creator Card */}
-          <div style={{ ...saCardStyle, padding: '16px', border: '1.5px dashed #6366F1', background: 'linear-gradient(180deg, #F8FAFF 0%, #FFFFFF 100%)', display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}>
-            <div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
-                <span style={{ fontSize: '11px', fontWeight: 700, padding: '3px 8px', borderRadius: '999px', background: '#EDE9FE', color: '#5B21B6' }}>
-                  CAFE • CUSTOM
-                </span>
-              </div>
-              <h3 style={{ margin: '0 0 4px', fontSize: '16px', fontWeight: 700, color: '#0F172A' }}>Custom Cafe Plan</h3>
-              <div style={{ fontSize: '22px', fontWeight: 800, color: '#4F46E5', margin: '10px 0 4px' }}>Custom Quote</div>
-              <p style={{ fontSize: '12.5px', color: '#475569', margin: '0 0 12px', lineHeight: 1.4 }}>
-                Create a bespoke enterprise or multi-branch Cafe plan with custom pricing, user seats &amp; duration.
-              </p>
-            </div>
-            <button type="button" onClick={openCreate} style={{ ...saPrimaryBtn, width: '100%', justifyContent: 'center', fontSize: '13px' }}>
-              <Plus size={14} /> Create Custom Plan
-            </button>
-          </div>
         </div>
       )}
 
@@ -368,10 +407,30 @@ export const SubscriptionPlansPage: React.FC = () => {
             </div>
             <div>
               <label style={{ fontSize: '13px', fontWeight: 600, display: 'block', marginBottom: '4px' }}>Plan Type</label>
-              <select value={form.planType} onChange={(e) => setForm({ ...form, planType: e.target.value })} style={saInputStyle}>
-                <option value="TRIAL">TRIAL</option>
-                <option value="YEARLY">YEARLY</option>
-                <option value="THREE_YEAR">THREE_YEAR</option>
+              <select
+                value={form.planType}
+                onChange={(e) => {
+                  const pt = e.target.value;
+                  const defaults: Record<string, { days: string; months: string }> = {
+                    TRIAL: { days: '28', months: '' },
+                    MONTHLY: { days: '30', months: '1' },
+                    QUARTERLY: { days: '90', months: '3' },
+                    HALF_YEARLY: { days: '180', months: '6' },
+                    YEARLY: { days: '365', months: '12' },
+                    THREE_YEAR: { days: '1095', months: '36' },
+                    LIFETIME: { days: '', months: '' },
+                  };
+                  const d = defaults[pt] || { days: form.durationDays, months: form.durationMonths };
+                  setForm({ ...form, planType: pt, durationDays: d.days, durationMonths: d.months });
+                }}
+                style={saInputStyle}
+              >
+                <option value="TRIAL">TRIAL (28 Days Free Trial)</option>
+                <option value="MONTHLY">MONTHLY (1 Month)</option>
+                <option value="QUARTERLY">QUARTERLY (3 Months)</option>
+                <option value="HALF_YEARLY">HALF_YEARLY (6 Months)</option>
+                <option value="YEARLY">YEARLY (12 Months)</option>
+                <option value="THREE_YEAR">THREE_YEAR (36 Months)</option>
                 <option value="LIFETIME">LIFETIME</option>
               </select>
             </div>
@@ -408,7 +467,7 @@ export const SubscriptionPlansPage: React.FC = () => {
             </div>
           </div>
           <label style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '14px', marginBottom: '12px' }}>
-            <input type="checkbox" checked={form.taxInclusive} onChange={(e) => setForm({ ...form, taxInclusive: e.target.checked })} style={{ width: '16px', height: '16px', accentColor: '#4F46E5' }} />
+            <input type="checkbox" checked={form.taxInclusive} onChange={(e) => setForm({ ...form, taxInclusive: e.target.checked })} style={{ width: '16px', height: '16px', accentColor: '#14376E' }} />
             <span>Tax-inclusive pricing (Calculated Final Price: <strong>₹{previewFinal()}</strong>)</span>
           </label>
           <div style={{ marginBottom: '16px' }}>
@@ -451,10 +510,10 @@ export const SubscriptionPlansPage: React.FC = () => {
                       type="checkbox"
                       checked={entry.active}
                       onChange={() => toggleFeatActive(mod.id)}
-                      style={{ width: '16px', height: '16px', accentColor: '#4F46E5' }}
+                      style={{ width: '16px', height: '16px', accentColor: '#14376E' }}
                     />
                     <span>
-                      <strong style={{ fontSize: '13.5px', color: '#0F172A' }}>{mod.moduleName}</strong>
+                      <strong style={{ fontSize: '13.5px', color: '#0F274D' }}>{mod.moduleName}</strong>
                       <span style={{ fontSize: '12px', color: '#64748B', marginLeft: '6px' }}>({mod.moduleCode})</span>
                     </span>
                   </label>
@@ -466,7 +525,7 @@ export const SubscriptionPlansPage: React.FC = () => {
                           disabled={!entry.active}
                           checked={entry.perms.includes(perm)}
                           onChange={() => toggleFeatPerm(mod.id, perm)}
-                          style={{ accentColor: '#4F46E5' }}
+                          style={{ accentColor: '#14376E' }}
                         />
                         {perm}
                       </label>
@@ -482,6 +541,16 @@ export const SubscriptionPlansPage: React.FC = () => {
           </div>
         </form>
       </SaModal>
+
+      <SaConfirmModal
+        open={Boolean(deleteTarget)}
+        title="Delete Subscription Plan"
+        message={`Delete "${deleteTarget?.name || ''}"? Only plans with zero linked subscriptions or payments can be deleted.`}
+        confirmLabel="Delete Plan"
+        danger
+        onCancel={() => setDeleteTarget(null)}
+        onConfirm={handleConfirmDelete}
+      />
     </div>
   );
 };

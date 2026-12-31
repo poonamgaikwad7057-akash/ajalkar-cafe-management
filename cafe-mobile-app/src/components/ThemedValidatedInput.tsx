@@ -11,6 +11,7 @@ import {
   Pressable,
 } from 'react-native';
 import { Feather } from '@expo/vector-icons';
+import { RupeeAwareIcon, CafeIconName } from './RupeeAwareIcon';
 import { COLORS, FONT_SIZES, RADIUS, SPACING } from '../theme/cafeTheme';
 import { useCafeLanguage } from '../utils/useCafeLanguage';
 
@@ -23,7 +24,7 @@ export interface ThemedValidatedInputProps extends TextInputProps {
   helperText?: string;
   containerStyle?: StyleProp<ViewStyle>;
   inputStyle?: StyleProp<TextStyle>;
-  leftIcon?: keyof typeof Feather.glyphMap;
+  leftIcon?: CafeIconName;
   rightAction?: React.ReactNode;
   required?: boolean;
   forceValidate?: boolean;
@@ -133,7 +134,7 @@ export const ThemedValidatedInput = React.forwardRef<any, ThemedValidatedInputPr
         >
           {leftIcon ? (
             <View style={[styles.leftIconBox, multiline && { marginTop: 10 }]}>
-              <Feather
+              <RupeeAwareIcon
                 name={leftIcon}
                 size={16}
                 color={

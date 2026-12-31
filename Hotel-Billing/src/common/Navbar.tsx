@@ -1,12 +1,14 @@
 import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
-import { isOwnerUser, isBranchUser } from '../routes/OwnerGuard';
+import { isOwnerUser, isBranchUser, isSingleUserUser } from '../routes/OwnerGuard';
 import { getTrialInfo } from '../utils/trialUtils';
 import { branchService } from '../services/branchService';
 import { CafeBranch } from '../types';
 import { useIndustry } from '../context/IndustryContext';
 import { cafeService, getActiveBusinessId } from '../services/cafeService';
+import api from '../services/api';
+import { useRealTimeSync } from '../services/realTimeSyncService';
 import { CafeTable, CafeMenuItem, CafeOrder, CafeBill } from '../types';
 import { useCafeLanguage } from '../cafe/useCafeLanguage';
 import { CafeLanguageSelector } from '../cafe/components/CafeLanguageSelector';
@@ -34,6 +36,7 @@ interface NotificationItem {
   time: string;
   type: 'urgent' | 'info' | 'warning';
   route: string;
+  qrOrderId?: number;
 }
 
 export const Navbar: React.FC = () => {
@@ -43,7 +46,8 @@ export const Navbar: React.FC = () => {
   const navigate = useNavigate();
   const location = useLocation();
   const isOwner = isOwnerUser(user);
-  const isAdminPage = location.pathname.startsWith('/owner') || location.pathname.startsWith('/admin') || location.pathname.includes('/plans');
+  const isAdminPage = location.pathname.startsWith('/owner') || location.pathname.startsWith('/admin') || location.pathname.includes('/plans') || location.pathname.includes('/subscription');
+  const trialInfo = getTrialInfo(user?.businessId);
 
   // Active Dropdown States
   const [isSearchOpen, setIsSearchOpen] = useState(false);
@@ -61,6 +65,40 @@ export const Navbar: React.FC = () => {
   const [menuItems, setMenuItems] = useState<CafeMenuItem[]>([]);
   const [orders, setOrders] = useState<CafeOrder[]>([]);
   const [bills, setBills] = useState<CafeBill[]>([]);
+  const [pendingQrOrders, setPendingQrOrders] = useState<any[]>([]);
+  const [supportTickets, setSupportTickets] = useState<any[]>([]);
+  const readNotifStorageKey = `ajalkar_read_notifications_${activeBizId}`;
+  const [readNotificationIds, setReadNotificationIds] = useState<string[]>(() => {
+    try {
+      const raw = typeof localStorage !== 'undefined' ? localStorage.getItem(`ajalkar_read_notifications_${activeBizId}`) : null;
+      const parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  });
+
+  const markNotificationRead = (id: string) => {
+    setReadNotificationIds((prev) => {
+      if (prev.includes(id)) return prev;
+      const next = [...prev.slice(-199), id];
+      try {
+        localStorage.setItem(readNotifStorageKey, JSON.stringify(next));
+      } catch {}
+      return next;
+    });
+  };
+
+  const markAllNotificationsRead = (ids: string[]) => {
+    if (!ids.length) return;
+    setReadNotificationIds((prev) => {
+      const merged = Array.from(new Set([...prev, ...ids])).slice(-200);
+      try {
+        localStorage.setItem(readNotifStorageKey, JSON.stringify(merged));
+      } catch {}
+      return merged;
+    });
+  };
 
   // Refs for click outside
   const searchContainerRef = useRef<HTMLDivElement>(null);
@@ -149,16 +187,29 @@ export const Navbar: React.FC = () => {
     }
     if (activeIndustryCode === 'CAFE') {
       try {
-        const [t, m, o, b] = await Promise.all([
+        const [t, m, o, b, qrRes, supportRes] = await Promise.all([
           cafeService.getTables(activeBizId, undefined, effBranchId ? Number(effBranchId) : undefined),
           cafeService.getMenuItems(activeBizId, undefined, effBranchId ? Number(effBranchId) : undefined),
           cafeService.getOrders(activeBizId, undefined, effBranchId ? Number(effBranchId) : undefined),
           cafeService.getBills(undefined, effBranchId ? Number(effBranchId) : undefined),
+          api
+            .get('/cafe/qr-orders/pending', {
+              params: {
+                businessId: activeBizId,
+                branchId: effBranchId ? Number(effBranchId) : undefined,
+              },
+            })
+            .catch(() => ({ data: { data: [] } })),
+          api.get('/owner/support/tickets').catch(() => ({ data: { data: [] } })),
         ]);
         setTables(t);
         setMenuItems(m);
         setOrders(o);
         setBills(b);
+        const qrList = qrRes?.data?.data;
+        setPendingQrOrders(Array.isArray(qrList) ? qrList : []);
+        const ticketList = supportRes?.data?.data;
+        setSupportTickets(Array.isArray(ticketList) ? ticketList : []);
       } catch {
         // Fallback gracefully without throwing
       }
@@ -178,7 +229,15 @@ export const Navbar: React.FC = () => {
       window.removeEventListener('cafe_branch_created', refresh);
       window.removeEventListener('storage', refresh);
     };
-  }, [activeIndustryCode, activeBizId]);
+  }, [activeIndustryCode, activeBizId, selectedBranchId]);
+
+  useRealTimeSync(
+    ['QR_ORDER_RECEIVED', 'QR_ORDER_UPDATED', 'ORDER_CREATED', 'KOT_CREATED', 'TABLE_UPDATED'],
+    () => {
+      loadData();
+    },
+    [activeIndustryCode, activeBizId, selectedBranchId]
+  );
 
   // Purge any foreign/stale branch name from localStorage or admin user object
   useEffect(() => {
@@ -207,9 +266,9 @@ export const Navbar: React.FC = () => {
     return clean.charAt(0).toUpperCase() + clean.slice(1).toLowerCase();
   };
 
-  const isMess = activeIndustryCode === 'MESS';
+  const isMess = (activeIndustryCode as string) === 'MESS';
   const isCafe = activeIndustryCode === 'CAFE';
-  const isHotel = activeIndustryCode === 'HOTEL';
+  const isHotel = (activeIndustryCode as string) === 'HOTEL';
 
   const getDisplayName = () => {
     // Strictly show user's personal name, never restaurant/business brand name
@@ -239,23 +298,65 @@ export const Navbar: React.FC = () => {
     if (activeIndustryCode === 'CAFE') {
       const items: NotificationItem[] = [];
 
-      // 0. Daily Free Trial Expiry Reminder: strictly for primary users (not branch users) when 10 days or fewer remain
-      if (!isBranch && trial.isExpiringSoon) {
+      // 0. Daily Free Trial Expiry Reminder: Single Users route to /cafe/plans, Multi-branch Owners to /owner/subscription (never branch users)
+      if (!isBranch && (isSingleUserUser(user) || isOwner) && trial.isExpiringSoon) {
         items.push({
           id: `trial-daily-reminder-${trial.daysRemaining}`,
           title: trial.isExpired
-            ? (language === 'mr' ? 'मोफत चाचणी संपली आहे!' : language === 'hi' ? 'फ्री ट्रायल समाप्त हो गया!' : 'Free Trial Expired!')
-            : (language === 'mr' ? `मोफत चाचणी: ${trial.daysRemaining} दिवस शिल्लक!` : language === 'hi' ? `फ्री ट्रायल: ${trial.daysRemaining} दिन शेष!` : `Free Trial: ${trial.daysRemaining} Days Left!`),
-          description: language === 'mr'
+            ? ((language as string) === 'mr' ? 'मोफत चाचणी संपली आहे!' : (language as string) === 'hi' ? 'फ्री ट्रायल समाप्त हो गया!' : 'Free Trial Expired!')
+            : ((language as string) === 'mr' ? `मोफत चाचणी: ${trial.daysRemaining} दिवस शिल्लक!` : (language as string) === 'hi' ? `फ्री ट्रायल: ${trial.daysRemaining} दिन शेष!` : `Free Trial: ${trial.daysRemaining} Days Left!`),
+          description: (language as string) === 'mr'
             ? `तुमच्या २८ दिवसांच्या मोफत चाचणीचे फक्त ${trial.daysRemaining} दिवस शिल्लक आहेत. अखंड सेवा व बिलिंगसाठी कृपया आजच प्लॅन अपग्रेड करा.`
-            : language === 'hi'
+            : (language as string) === 'hi'
             ? `आपकी २८ दिनों की फ्री ट्रायल में केवल ${trial.daysRemaining} दिन शेष हैं। निर्बाध सेवा के लिए तुरंत प्लान अपग्रेड करें।`
             : `Your 28-day free trial will expire in ${trial.daysRemaining} day${trial.daysRemaining === 1 ? '' : 's'}. Upgrade now to ensure uninterrupted cafe billing.`,
-          time: language === 'mr' ? 'दैनिक सूचना (Daily Alert)' : 'Daily Reminder',
+          time: (language as string) === 'mr' ? 'दैनिक सूचना (Daily Alert)' : 'Daily Reminder',
           type: trial.daysRemaining <= 3 ? 'urgent' : 'warning',
-          route: '/cafe/plans',
+          route: isSingleUserUser(user) ? '/cafe/plans' : '/owner/subscription',
         });
       }
+
+      // 0b. Customer QR Orders awaiting Send to KOT
+      pendingQrOrders.forEach((qr) => {
+        const itemCount = Array.isArray(qr.items)
+          ? qr.items.reduce((s: number, it: any) => s + Number(it.quantity || 1), 0)
+          : 0;
+        items.push({
+          id: `qr-order-${qr.id}`,
+          title: `QR Order • Table ${qr.tableNumber || qr.tableId || ''}`,
+          description: `${itemCount} item${itemCount === 1 ? '' : 's'} (${qr.qrOrderRef || 'Pending'}) · Ready to Send to KOT`,
+          time: 'QR Order',
+          type: 'urgent',
+          route: '',
+          qrOrderId: qr.id,
+        });
+      });
+
+      // 0c. Support & Complaint Reply Notifications
+      supportTickets.forEach((ticket) => {
+        const visibleReplies = Array.isArray(ticket.replies)
+          ? ticket.replies.filter((r: any) => !r.isInternalNote)
+          : [];
+        const supportReplies = visibleReplies.filter(
+          (r: any) => r.authorUserId == null || Number(r.authorUserId) !== Number(user?.id)
+        );
+        const latestSupportReply = supportReplies[supportReplies.length - 1];
+        const statusUpper = String(ticket.status || '').toUpperCase();
+        if (latestSupportReply || statusUpper === 'WAITING_FOR_CUSTOMER' || statusUpper === 'RESOLVED') {
+          items.push({
+            id: `support-reply-${ticket.id}-${latestSupportReply?.id || statusUpper}`,
+            title: `Support Reply • ${ticket.ticketNumber || `#${ticket.id}`}`,
+            description: latestSupportReply
+              ? `${ticket.subject}: ${latestSupportReply.authorName || 'Support Team'} — ${latestSupportReply.message}`
+              : `${ticket.subject} (${statusUpper.replace(/_/g, ' ')})`,
+            time: latestSupportReply?.createdAt
+              ? new Date(latestSupportReply.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+              : 'Support',
+            type: statusUpper === 'WAITING_FOR_CUSTOMER' ? 'urgent' : 'info',
+            route: '/cafe/support',
+          });
+        }
+      });
 
       // 1. Tables awaiting bill settlement
       tables
@@ -321,20 +422,20 @@ export const Navbar: React.FC = () => {
 
     // Default notifications for other industries
     const defaultItems: NotificationItem[] = [];
-    if (!isBranch && trial.isExpiringSoon) {
+    if (!isBranch && (isSingleUserUser(user) || isOwner) && trial.isExpiringSoon) {
       defaultItems.push({
         id: `trial-daily-reminder-${trial.daysRemaining}`,
         title: trial.isExpired
-          ? (language === 'mr' ? 'मोफत चाचणी संपली आहे!' : language === 'hi' ? 'फ्री ट्रायल समाप्त हो गया!' : 'Free Trial Expired!')
-          : (language === 'mr' ? `मोफत चाचणी: ${trial.daysRemaining} दिवस शिल्लक!` : language === 'hi' ? `फ्री ट्रायल: ${trial.daysRemaining} दिन शेष!` : `Free Trial: ${trial.daysRemaining} Days Left!`),
-        description: language === 'mr'
+          ? ((language as string) === 'mr' ? 'मोफत चाचणी संपली आहे!' : (language as string) === 'hi' ? 'फ्री ट्रायल समाप्त हो गया!' : 'Free Trial Expired!')
+          : ((language as string) === 'mr' ? `मोफत चाचणी: ${trial.daysRemaining} दिवस शिल्लक!` : (language as string) === 'hi' ? `फ्री ट्रायल: ${trial.daysRemaining} दिन शेष!` : `Free Trial: ${trial.daysRemaining} Days Left!`),
+        description: (language as string) === 'mr'
           ? `तुमच्या २८ दिवसांच्या मोफत चाचणीचे फक्त ${trial.daysRemaining} दिवस शिल्लक आहेत. अखंड सेवेसाठी कृपया आजच प्लॅन अपग्रेड करा.`
-          : language === 'hi'
+          : (language as string) === 'hi'
           ? `आपकी २८ दिनों की फ्री ट्रायल में केवल ${trial.daysRemaining} दिन शेष हैं। निर्बाध सेवा के लिए तुरंत प्लान अपग्रेड करें।`
           : `Your 28-day free trial will expire in ${trial.daysRemaining} day${trial.daysRemaining === 1 ? '' : 's'}. Upgrade now to ensure uninterrupted operations.`,
-        time: language === 'mr' ? 'दैनिक सूचना (Daily Alert)' : 'Daily Reminder',
+        time: (language as string) === 'mr' ? 'दैनिक सूचना (Daily Alert)' : 'Daily Reminder',
         type: trial.daysRemaining <= 3 ? 'urgent' : 'warning',
-        route: '/cafe/plans',
+        route: isSingleUserUser(user) ? '/cafe/plans' : '/owner/subscription',
       });
     }
     defaultItems.push({
@@ -346,7 +447,12 @@ export const Navbar: React.FC = () => {
       route: '/cafe/dashboard',
     });
     return defaultItems;
-  }, [activeIndustryCode, tables, orders, menuItems, bills, roleTitle, displayName, user, language]);
+  }, [activeIndustryCode, tables, orders, menuItems, bills, pendingQrOrders, supportTickets, roleTitle, displayName, user, language]);
+
+  const unreadNotifications = useMemo(
+    () => notifications.filter((n) => !readNotificationIds.includes(n.id)),
+    [notifications, readNotificationIds]
+  );
 
   // Real search results across modules & records
   const searchResults = useMemo(() => {
@@ -672,35 +778,37 @@ export const Navbar: React.FC = () => {
 
       {/* 2. RIGHT SIDE: Top Badges, Dropdowns, Bell, Profile box, Logout (Image 1 reference) */}
       <div className="navbar-right" style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-        {/* Trial Pill (Visible strictly on Admin / Plans pages for primary account owner, never branch users) */}
+        {/* Trial / Plan Pill (Visible strictly on Admin / Plans pages for primary account owner, never branch users) */}
         {isAdminPage && !isBranchUser(user) && (
           <div
             style={{
               display: 'flex',
               alignItems: 'center',
               gap: '6px',
-              background: getTrialInfo(user?.businessId).isExpiringSoon ? '#FEF2F2' : '#FEF3C7',
-              border: `1px solid ${getTrialInfo(user?.businessId).isExpiringSoon ? '#FCA5A5' : '#FDE68A'}`,
+              background: trialInfo.isExpiringSoon ? '#FEF2F2' : '#FEF3C7',
+              border: `1px solid ${trialInfo.isExpiringSoon ? '#FCA5A5' : '#FDE68A'}`,
               padding: '5px 10px',
               borderRadius: '8px',
               fontSize: '0.78rem',
               fontWeight: 600,
-              color: getTrialInfo(user?.businessId).isExpiringSoon ? '#991B1B' : '#92400E',
+              color: trialInfo.isExpiringSoon ? '#991B1B' : '#92400E',
             }}
           >
-            <span style={{ color: getTrialInfo(user?.businessId).isExpiringSoon ? '#DC2626' : '#D97706' }}>⚡</span>
+            <span style={{ color: trialInfo.isExpiringSoon ? '#DC2626' : '#D97706' }}>⚡</span>
             <span>
-              {language === 'mr'
-                ? `२८ दिवस मोफत चाचणी • ${getTrialInfo(user?.businessId).daysRemaining} दिवस शिल्लक`
-                : language === 'hi'
-                ? `२८ दिन फ्री ट्रायल • ${getTrialInfo(user?.businessId).daysRemaining} दिन शेष`
-                : `28 Days Free Trial • ${getTrialInfo(user?.businessId).daysRemaining} Days Left`}
+              {trialInfo.subscriptionStatus === 'TRIAL'
+                ? (language as string) === 'mr'
+                  ? `२८ दिवस मोफत चाचणी • ${trialInfo.daysRemaining} दिवस शिल्लक`
+                  : (language as string) === 'hi'
+                  ? `२८ दिन फ्री ट्रायल • ${trialInfo.daysRemaining} दिन शेष`
+                  : `28 Days Free Trial • ${trialInfo.daysRemaining} Days Left`
+                : trialInfo.formattedStatus}
             </span>
             <button
               type="button"
-              onClick={() => navigate('/cafe/plans')}
+              onClick={() => navigate(isOwner && !isSingleUserUser(user) ? '/owner/subscription' : '/cafe/subscription')}
               style={{
-                background: getTrialInfo(user?.businessId).isExpiringSoon ? '#DC2626' : '#D97706',
+                background: trialInfo.isExpiringSoon ? '#DC2626' : '#D97706',
                 color: '#FFFFFF',
                 border: 'none',
                 padding: '2px 7px',
@@ -711,7 +819,7 @@ export const Navbar: React.FC = () => {
                 marginLeft: '2px',
               }}
             >
-              {language === 'mr' ? 'नूतनीकरण' : 'Renew'}
+              {(language as string) === 'mr' ? 'नूतनीकरण' : 'Renew'}
             </button>
           </div>
         )}
@@ -882,7 +990,7 @@ export const Navbar: React.FC = () => {
             title="Notifications"
           >
             <Bell size={18} color={navTheme.bellColor} />
-            {notifications.length > 0 && (
+            {unreadNotifications.length > 0 && (
               <span
                 style={{
                   position: 'absolute',
@@ -901,7 +1009,7 @@ export const Navbar: React.FC = () => {
                   boxShadow: '0 2px 4px rgba(0,0,0,0.2)',
                 }}
               >
-                {notifications.length}
+                {unreadNotifications.length}
               </span>
             )}
           </div>
@@ -933,26 +1041,54 @@ export const Navbar: React.FC = () => {
                 }}
               >
                 <div style={{ fontWeight: 800, fontSize: '0.92rem', color: '#1E293B' }}>
-                  {tr('Notifications')} ({notifications.length})
+                  {tr('Notifications')} ({unreadNotifications.length})
                 </div>
-                <span style={{ fontSize: '0.75rem', color: '#64748B', fontWeight: 600 }}>
-                  {t.nav?.liveSystemEvents || tr('Live System Events')}
-                </span>
+                {unreadNotifications.length > 0 ? (
+                  <button
+                    type="button"
+                    onClick={() => markAllNotificationsRead(unreadNotifications.map((n) => n.id))}
+                    style={{
+                      background: 'none',
+                      border: 'none',
+                      padding: 0,
+                      fontSize: '0.75rem',
+                      color: '#C18553',
+                      fontWeight: 700,
+                      cursor: 'pointer',
+                      textDecoration: 'underline',
+                    }}
+                  >
+                    {tr('Mark all read')}
+                  </button>
+                ) : (
+                  <span style={{ fontSize: '0.75rem', color: '#64748B', fontWeight: 600 }}>
+                    {t.nav?.liveSystemEvents || tr('Live System Events')}
+                  </span>
+                )}
               </div>
 
               <div style={{ maxHeight: '340px', overflowY: 'auto' }}>
-                {notifications.length === 0 ? (
+                {unreadNotifications.length === 0 ? (
                   <div style={{ padding: '28px 16px', textAlign: 'center', color: '#64748B', fontSize: '0.85rem' }}>
                     <div style={{ fontSize: '1.4rem', marginBottom: '6px' }}>✓</div>
                     {t.nav?.noAlerts || tr('All caught up! No pending alerts.')}
                   </div>
                 ) : (
-                  notifications.map((n) => (
+                  unreadNotifications.map((n: any) => (
                     <div
                       key={n.id}
                       onClick={() => {
+                        markNotificationRead(n.id);
                         setIsNotificationsOpen(false);
-                        navigate(n.route);
+                        if (n.qrOrderId || String(n.id).startsWith('qr-order-')) {
+                          window.dispatchEvent(
+                            new CustomEvent('open_qr_notification_center', {
+                              detail: { orderId: n.qrOrderId },
+                            })
+                          );
+                          return;
+                        }
+                        if (n.route) navigate(n.route);
                       }}
                       style={{
                         padding: '12px 16px',
@@ -987,6 +1123,26 @@ export const Navbar: React.FC = () => {
                         <p style={{ margin: '2px 0 0', fontSize: '0.76rem', color: '#64748B' }}>
                           {n.description}
                         </p>
+                        <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '4px' }}>
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              markNotificationRead(n.id);
+                            }}
+                            style={{
+                              background: 'none',
+                              border: 'none',
+                              padding: 0,
+                              fontSize: '0.7rem',
+                              fontWeight: 700,
+                              color: '#C18553',
+                              cursor: 'pointer',
+                            }}
+                          >
+                            {tr('Mark read')}
+                          </button>
+                        </div>
                       </div>
                     </div>
                   ))

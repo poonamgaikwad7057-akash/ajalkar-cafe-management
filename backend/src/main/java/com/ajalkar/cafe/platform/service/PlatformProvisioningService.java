@@ -97,9 +97,6 @@ public class PlatformProvisioningService {
             if (branchId == null) {
                 return;
             }
-            if (!subscriptionRepository.findByBranchIdOrderByCreatedAtDesc(branchId).isEmpty()) {
-                return;
-            }
             Product cafeProduct = productRepository.findByCode("CAFE").orElse(null);
             if (cafeProduct == null) {
                 return;
@@ -116,6 +113,11 @@ public class PlatformProvisioningService {
                         .build());
             }
             ensureBranchProduct(bizId, branchId, cafeProduct.getId(), "ACTIVE", user.getId());
+
+            // 1 customer (business) = 1 subscription/trial. Do not create separate branch plans/trials.
+            if (!subscriptionRepository.findByBusinessIdOrderByCreatedAtDesc(bizId).isEmpty()) {
+                return;
+            }
 
             boolean alreadyUsedBizTrial = subscriptionRepository.existsByBusinessIdAndProductIdAndTrialUsedTrue(
                     bizId, cafeProduct.getId());
@@ -156,43 +158,7 @@ public class PlatformProvisioningService {
                 return;
             }
             ensureBranchProduct(biz.getId(), branch.getId(), cafeProduct.getId(), branch.getStatus(), actorId);
-            if (!subscriptionRepository.findByBranchIdOrderByCreatedAtDesc(branch.getId()).isEmpty()) {
-                return;
-            }
-
-            String trialPolicy = settingRepository.findBySettingKey("subscription.trial_policy")
-                    .map(PlatformSetting::getSettingValue)
-                    .orElse("ONE_PER_BUSINESS_PRODUCT");
-            boolean alreadyUsedBizTrial = subscriptionRepository.existsByBusinessIdAndProductIdAndTrialUsedTrue(
-                    biz.getId(), cafeProduct.getId());
-
-            if ("ONE_PER_BRANCH_PRODUCT".equalsIgnoreCase(trialPolicy) && !alreadyUsedBizTrial) {
-                SubscriptionPlan trialPlan = planRepository.findByCode("CAFE_TRIAL_28D").orElse(null);
-                if (trialPlan != null) {
-                    LocalDateTime nowUtc = LocalDateTime.now(ZoneOffset.UTC);
-                    int days = trialPlan.getDurationDays() != null ? trialPlan.getDurationDays() : 28;
-                    Subscription sub = subscriptionRepository.save(Subscription.builder()
-                            .businessId(biz.getId())
-                            .branchId(branch.getId())
-                            .productId(cafeProduct.getId())
-                            .planId(trialPlan.getId())
-                            .planType("TRIAL")
-                            .status("TRIAL")
-                            .startsAtUtc(nowUtc)
-                            .expiresAtUtc(nowUtc.plusDays(days))
-                            .trialUsed(true)
-                            .active(true)
-                            .notes("Branch trial provisioned")
-                            .createdBy(actorId)
-                            .updatedBy(actorId)
-                            .build());
-                    recordHistory(sub, "TRIAL_STARTED", trialPlan.getId(), "TRIAL", actorId, "New branch trial");
-                    return;
-                }
-            }
-
-            createPendingSubscription(biz.getId(), branch.getId(), cafeProduct.getId(), actorId,
-                    "Independent branch subscription pending Razorpay checkout or Super Admin activation");
+            // Sub-branches share the Admin Owner's single business plan/trial; never provision separate branch plans or trials.
         } catch (Exception ex) {
             log.warn("Platform provisioning notice during branch creation for branch {}: {}", branch.getId(), ex.getMessage());
         }

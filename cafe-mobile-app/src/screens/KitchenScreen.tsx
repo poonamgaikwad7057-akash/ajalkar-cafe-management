@@ -13,9 +13,17 @@ import {
   ScrollView,
 } from 'react-native';
 import { useAuth } from '../context/AuthContext';
-import { kotService, settingsService, addSettingsChangeListener, clearCafeApiCache } from '../services/cafeApi';
+import {
+  kotService,
+  orderService,
+  billService,
+  paymentService,
+  settingsService,
+  addSettingsChangeListener,
+  clearCafeApiCache,
+} from '../services/cafeApi';
 import { useRealTimeSync } from '../services/realTimeSyncService';
-import { CafeKOT, CafeSettingsConfig } from '../types';
+import { CafeKOT, CafeOrder, CafeBill, CafePayment, CafeSettingsConfig } from '../types';
 import { CafeHeader } from '../components/CafeHeader';
 import { CafeRefreshButton } from '../components/CafeRefreshButton';
 import { toast } from '../services/cafeToastService';
@@ -40,6 +48,9 @@ export const KitchenScreen: React.FC = () => {
   }, [user?.branchId, selectedBranchId]);
 
   const [kots, setKots] = useState<CafeKOT[]>([]);
+  const [orders, setOrders] = useState<CafeOrder[]>([]);
+  const [bills, setBills] = useState<CafeBill[]>([]);
+  const [payments, setPayments] = useState<CafePayment[]>([]);
   const [settings, setSettings] = useState<CafeSettingsConfig | null>(null);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -63,13 +74,19 @@ export const KitchenScreen: React.FC = () => {
     }, [])
   );
 
-  const loadData = useCallback(async () => {
+  const loadData = useCallback(async (isManualRefresh = false) => {
     try {
-      const [kotData, settingsData] = await Promise.all([
-        kotService.getKOTs(businessId, undefined, undefined, effectiveBranchId, true),
+      const [kotData, orderData, billData, paymentData, settingsData] = await Promise.all([
+        kotService.getKOTs(businessId, undefined, undefined, effectiveBranchId, isManualRefresh),
+        orderService.getOrders(businessId, undefined, undefined, effectiveBranchId, isManualRefresh).catch(() => []),
+        billService.getBills(businessId, undefined, effectiveBranchId, isManualRefresh).catch(() => []),
+        paymentService.getPayments(businessId, undefined, effectiveBranchId).catch(() => []),
         settingsService.getSettings(businessId).catch(() => null),
       ]);
       setKots(kotData.filter((k) => k.status !== 'CANCELLED'));
+      setOrders(orderData);
+      setBills(billData);
+      setPayments(paymentData);
       if (settingsData) setSettings(settingsData);
     } catch (e) {
       console.warn('Error loading KOTs', e);
@@ -112,7 +129,7 @@ export const KitchenScreen: React.FC = () => {
     setRefreshing(true);
     try {
       clearCafeApiCache(businessId);
-      await loadData();
+      await loadData(true);
     } catch (err: any) {
       toast.error(err?.message || 'Failed to refresh kitchen orders');
     } finally {
@@ -120,13 +137,50 @@ export const KitchenScreen: React.FC = () => {
     }
   };
 
+  // Set of all orders or bills whose payment has already been collected or order closed
+  const paidOrderIdentifiers = useMemo(() => {
+    const set = new Set<string>();
+
+    payments
+      .filter((p) => String(p.status || '').toUpperCase() === 'SUCCESS')
+      .forEach((p) => {
+        if (p.orderId) set.add(String(p.orderId));
+        if (p.orderNumber) set.add(p.orderNumber.toUpperCase());
+        if (p.billId) set.add(String(p.billId).toUpperCase());
+      });
+
+    bills
+      .filter((b) => String(b.status || '').toUpperCase() === 'PAID')
+      .forEach((b) => {
+        if (b.orderId) set.add(String(b.orderId));
+        if (b.orderNumber) set.add(b.orderNumber.toUpperCase());
+      });
+
+    orders
+      .filter((o) => ['COMPLETED', 'PAID', 'CANCELLED'].includes(String(o.status || '').toUpperCase()))
+      .forEach((o) => {
+        set.add(String(o.id));
+        if (o.orderNumber) set.add(o.orderNumber.toUpperCase());
+      });
+
+    return set;
+  }, [payments, bills, orders]);
+
   // Filtered KOTs
   const filteredKots = useMemo(() => {
     return kots.filter((k) => {
       const st = (k.status || 'PENDING').toUpperCase();
 
-      // In default view, exclude COMPLETED tickets (match web behaviour)
-      if (st === 'COMPLETED') return false;
+      // Exclude already SERVED, COMPLETED, or CANCELLED tickets (match web behaviour)
+      if (st === 'COMPLETED' || st === 'SERVED' || st === 'CANCELLED') return false;
+
+      // Exclude tickets whose order/bill has already been paid or completed
+      if (
+        (k.orderId && paidOrderIdentifiers.has(String(k.orderId))) ||
+        (k.orderNumber && paidOrderIdentifiers.has(k.orderNumber.toUpperCase()))
+      ) {
+        return false;
+      }
 
       // Order Type Filter
       if (orderTypeFilter !== 'ALL') {
@@ -145,7 +199,7 @@ export const KitchenScreen: React.FC = () => {
 
       return true;
     });
-  }, [kots, orderTypeFilter, searchQuery]);
+  }, [kots, paidOrderIdentifiers, orderTypeFilter, searchQuery]);
 
   // Status Advancement Handlers
   const handleStartPrep = async (kot: CafeKOT) => {
@@ -396,35 +450,6 @@ export const KitchenScreen: React.FC = () => {
                             ]}
                           >
                             {tr(status === 'PREPARING' ? 'Cooking' : status)}
-                          </Text>
-                        </View>
-
-                        <View
-                          style={[
-                            styles.timerBadge,
-                            elapsed.isCritical
-                              ? styles.timerBadgeCritical
-                              : elapsed.isUrgent
-                              ? styles.timerBadgeUrgent
-                              : styles.timerBadgeNormal,
-                          ]}
-                        >
-                          <Feather
-                            name="clock"
-                            size={10}
-                            color={elapsed.isCritical ? '#DC2626' : elapsed.isUrgent ? '#D97706' : COLORS.textSecondary}
-                          />
-                          <Text
-                            style={[
-                              styles.timerBadgeText,
-                              elapsed.isCritical
-                                ? styles.timerTextCritical
-                                : elapsed.isUrgent
-                                ? styles.timerTextUrgent
-                                : styles.timerTextNormal,
-                            ]}
-                          >
-                            {elapsed.text}
                           </Text>
                         </View>
                       </View>

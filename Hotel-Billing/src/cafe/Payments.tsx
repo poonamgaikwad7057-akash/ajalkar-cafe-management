@@ -36,6 +36,9 @@ import {
   Share2,
   UtensilsCrossed,
   Maximize2,
+  Phone,
+  MessageCircle,
+  Copy,
 } from 'lucide-react';
 import { translateDbText } from './dbTranslate';
 import {
@@ -90,6 +93,7 @@ export const Payments: React.FC = () => {
   const [payments, setPayments] = useState<CafePayment[]>([]);
   const [bills, setBills] = useState<CafeBill[]>([]);
   const [settings, setSettings] = useState<CafeSettingsConfig | null>(null);
+  const [showDiscountBox, setShowDiscountBox] = useState<boolean>(false);
   const navigate = useNavigate();
   const configuredUpiId = (settings?.upiId || '').trim();
   const hasConfiguredUpi = Boolean(configuredUpiId && configuredUpiId.includes('@'));
@@ -1325,14 +1329,6 @@ export const Payments: React.FC = () => {
                   Click Collect to finalize payment and generate invoice
                 </span>
               </div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <CafeSearchBar
-                  placeholder="Filter pending bills..."
-                  value={searchQuery}
-                  onChange={setSearchQuery}
-                  maxWidth="260px"
-                />
-              </div>
             </div>
 
             <div className="payments-queue-grid">
@@ -1878,21 +1874,34 @@ export const Payments: React.FC = () => {
               </div>
             </div>
 
-            {/* Special Discount Manager (Admin / Cashier) */}
-            <div className="payments-discount-box">
+            {/* Compact Collapsible Discount Manager */}
+            <div style={{ border: '1px solid #FDE68A', borderRadius: '10px', background: '#FFFBEB', padding: showDiscountBox ? '12px' : '8px 12px' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                  <Tag size={16} color="#9B620C" />
-                  <span style={{ fontWeight: 700, fontSize: '0.88rem', color: '#9B620C' }}>
-                    Special Discount / Concession
-                  </span>
-                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowDiscountBox((v) => !v)}
+                  style={{
+                    background: 'none',
+                    border: 'none',
+                    padding: 0,
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: '6px',
+                    cursor: 'pointer',
+                    fontWeight: 700,
+                    fontSize: '0.84rem',
+                    color: '#9B620C',
+                  }}
+                >
+                  <Tag size={14} color="#9B620C" />
+                  <span>{showDiscountBox ? 'Hide Discount' : 'Add Discount (Optional)'}</span>
+                </button>
                 {computedModalBill && computedModalBill.discountAmount > 0 && (
                   <span
                     style={{
                       background: '#FEF3C7',
                       color: '#92400E',
-                      fontSize: '0.75rem',
+                      fontSize: '0.74rem',
                       fontWeight: 700,
                       padding: '2px 8px',
                       borderRadius: '20px',
@@ -1903,6 +1912,9 @@ export const Payments: React.FC = () => {
                   </span>
                 )}
               </div>
+
+              {showDiscountBox && (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginTop: '10px' }}>
 
               {/* Mode Switcher + Value Input */}
               <div style={{ display: 'grid', gridTemplateColumns: '160px 1fr', gap: '10px' }}>
@@ -2081,12 +2093,11 @@ export const Payments: React.FC = () => {
                 )}
               </div>
 
-              {/* Discount Reason / Remarks */}
               <input
                 type="text"
                 value={discountReason}
                 onChange={(e) => setDiscountReason(e.target.value)}
-                placeholder="Reason (optional, e.g. Staff Courtesy, Loyal Customer, Festival Offer)"
+                placeholder="Reason (optional)"
                 className="input"
                 style={{
                   fontSize: '0.80rem',
@@ -2095,18 +2106,17 @@ export const Payments: React.FC = () => {
                   borderColor: '#FDE68A',
                 }}
               />
+                </div>
+              )}
             </div>
 
-            {/* Payment Method Selector — Rendered as Interactive Tags */}
+            {/* Payment Method Selector */}
             <div>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
                 <label className="form-label" style={{ fontWeight: 700, margin: 0, display: 'flex', alignItems: 'center', gap: '6px', color: 'var(--apple-text-primary)' }}>
-                  <Tag size={16} color="var(--cafe-primary)" />
-                  Select Payment Method Tag *
+                  <Tag size={15} color="var(--cafe-primary)" />
+                  Payment Method *
                 </label>
-                <span style={{ fontSize: '0.75rem', color: 'var(--apple-text-secondary)' }}>
-                  Active tags from Cafe Settings
-                </span>
               </div>
 
               {availablePaymentMethods.length === 0 ? (
@@ -2145,172 +2155,12 @@ export const Payments: React.FC = () => {
               )}
             </div>
 
-            {/* Dynamic UPI QR Standee Box when UPI is selected */}
-            {selectedMethod === 'UPI' && computedModalBill && (
-              <div
-                style={{
-                  background: '#F8F2EB',
-                  border: '1.5px solid #DEC3AA',
-                  borderRadius: '10px',
-                  padding: '14px',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  alignItems: 'center',
-                  gap: '10px',
-                  textAlign: 'center',
-                }}
-              >
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: '#8C5B3D', fontWeight: 750, fontSize: '0.88rem' }}>
-                  <QrCode size={18} />
-                  <span>Scan Dynamic UPI QR</span>
-                </div>
-
-                {hasConfiguredUpi ? (
-                  <>
-                    <div
-                      onClick={() => setIsQrZoomed(true)}
-                      style={{
-                        background: '#FFFFFF',
-                        padding: '8px',
-                        borderRadius: '10px',
-                        border: '1.5px solid #DEC3AA',
-                        boxShadow: '0 2px 6px rgba(51, 34, 24, 0.08)',
-                        cursor: 'pointer',
-                        position: 'relative',
-                        transition: 'transform 0.15s ease',
-                      }}
-                      title="Click QR to enlarge fullscreen"
-                    >
-                      <img
-                        src={`https://api.qrserver.com/v1/create-qr-code/?size=180x180&data=${encodeURIComponent(
-                          `upi://pay?pa=${configuredUpiId}&pn=${encodeURIComponent(settings?.accountHolderName || settings?.restaurantName || 'Cafe')}&am=${computedModalBill.grandTotal.toFixed(2)}&cu=INR`
-                        )}`}
-                        alt="Counter UPI QR"
-                        width={130}
-                        height={130}
-                        style={{ display: 'block' }}
-                      />
-                      <div
-                        style={{
-                          position: 'absolute',
-                          bottom: '4px',
-                          right: '4px',
-                          backgroundColor: 'rgba(51, 34, 24, 0.85)',
-                          color: '#FFFFFF',
-                          borderRadius: '4px',
-                          padding: '2px 4px',
-                          display: 'flex',
-                          alignItems: 'center',
-                          gap: '2px',
-                          fontSize: '0.62rem',
-                        }}
-                      >
-                        <Maximize2 size={10} />
-                      </div>
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={() => setIsQrZoomed(true)}
-                      style={{
-                        background: 'none',
-                        border: 'none',
-                        color: '#8C5B3D',
-                        fontSize: '0.74rem',
-                        fontWeight: 700,
-                        cursor: 'pointer',
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: '4px',
-                        padding: 0,
-                      }}
-                    >
-                      <Maximize2 size={11} />
-                      <span>Click QR to Enlarge Fullscreen</span>
-                    </button>
-
-                    <div style={{ fontSize: '0.82rem', color: '#332218' }}>
-                      <div>Pay Amount: <strong style={{ fontSize: '1rem', color: '#C18553' }}>₹{computedModalBill.grandTotal.toFixed(2)}</strong></div>
-                      <div style={{ color: '#64748B', fontSize: '0.74rem', marginTop: '2px' }}>UPI ID: {configuredUpiId}</div>
-                      {settings?.accountHolderName && (
-                        <div style={{ color: '#64748B', fontSize: '0.72rem', marginTop: '1px' }}>Payee: {settings.accountHolderName}</div>
-                      )}
-                      {settings?.bankName && (
-                        <div style={{ color: '#64748B', fontSize: '0.72rem', marginTop: '1px' }}>Bank: {settings.bankName}</div>
-                      )}
-                    </div>
-                  </>
-                ) : (
-                  <div
-                    style={{
-                      padding: '16px 12px',
-                      borderRadius: '10px',
-                      background: '#FFF7ED',
-                      border: '1.5px dashed #FDBA74',
-                      display: 'flex',
-                      flexDirection: 'column',
-                      alignItems: 'center',
-                      gap: '8px',
-                      maxWidth: '280px',
-                    }}
-                  >
-                    <AlertCircle size={28} color="#EA580C" />
-                    <div style={{ fontWeight: 750, fontSize: '0.86rem', color: '#9A3412' }}>
-                      Bank Details / UPI Not Set
-                    </div>
-                    <div style={{ fontSize: '0.75rem', color: '#7C2D12', lineHeight: 1.4 }}>
-                      Customer QR payment enable करण्यासाठी Settings मध्ये जाऊन Bank Details आणि UPI ID भरा.
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => navigate('/cafe/settings?tab=bank')}
-                      style={{
-                        marginTop: '4px',
-                        backgroundColor: '#EA580C',
-                        color: '#FFFFFF',
-                        border: 'none',
-                        padding: '6px 14px',
-                        borderRadius: '8px',
-                        fontSize: '0.75rem',
-                        fontWeight: 700,
-                        cursor: 'pointer',
-                        boxShadow: '0 2px 4px rgba(234, 88, 12, 0.2)',
-                      }}
-                    >
-                      Configure Bank Details
-                    </button>
-                  </div>
-                )}
-
-                <div style={{ width: '100%', marginTop: '2px' }}>
-                  <input
-                    type="text"
-                    className="input"
-                    value={transactionRef}
-                    onChange={(e) => setTransactionRef(e.target.value)}
-                    placeholder="UPI Ref / UTR (Optional, e.g. 403928...)"
-                    style={{ fontSize: '0.82rem', background: '#FFFFFF' }}
-                  />
-                </div>
-              </div>
-            )}
-
-            <div className="form-group" style={{ marginBottom: 0 }}>
-              <label className="form-label" style={{ fontSize: '0.78rem', color: 'var(--apple-text-secondary)' }}>Settlement Notes (Optional)</label>
-              <input
-                type="text"
-                className="input"
-                placeholder="e.g. Split with table guest, tips, etc."
-                value={paymentNotes}
-                onChange={(e) => setPaymentNotes(e.target.value)}
-              />
-            </div>
-
-            <div className="modal-footer collect-payment-footer" style={{ margin: '8px -20px -20px -20px', padding: '16px 20px', borderTop: '1px solid var(--apple-border)' }}>
+            <div className="modal-footer collect-payment-footer" style={{ margin: '10px -20px -20px -20px', padding: '14px 20px', backgroundColor: '#FAF6F0', borderTop: '1px solid #EEDFCF', display: 'flex', justifyContent: 'flex-end', gap: '10px' }}>
               <button
                 type="button"
                 onClick={() => setIsCollectModalOpen(false)}
                 className="cafe-btn cafe-btn--outline"
+                style={{ backgroundColor: '#FFFFFF', height: '38px', padding: '0 16px', fontWeight: 600 }}
                 disabled={isProcessing}
               >
                 Cancel
@@ -2320,197 +2170,14 @@ export const Payments: React.FC = () => {
                 onClick={handleProcessPayment}
                 className="cafe-btn cafe-btn--pos"
                 disabled={isProcessing || availablePaymentMethods.length === 0}
-                style={{ minWidth: '180px' }}
+                style={{ minWidth: '175px', height: '38px', fontWeight: 700 }}
               >
-                {isProcessing ? 'Processing...' : `Confirm & Settle (₹${selectedBillToPay.grandTotal})`}
+                {isProcessing ? 'Processing...' : `Confirm & Settle (₹${(computedModalBill?.grandTotal ?? selectedBillToPay.grandTotal).toFixed(2)})`}
               </button>
             </div>
           </div>
         )}
       </Modal>
-
-      {/* Fullscreen Enlarged UPI QR Modal (Portaled to document.body on top of all modals) */}
-      {isQrZoomed && computedModalBill && typeof document !== 'undefined' && createPortal(
-        <div
-          onClick={() => setIsQrZoomed(false)}
-          style={{
-            position: 'fixed',
-            inset: 0,
-            zIndex: 1000000,
-            backgroundColor: 'rgba(15, 23, 42, 0.88)',
-            backdropFilter: 'blur(6px)',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'center',
-            padding: '20px',
-            animation: 'fadeIn 0.2s ease',
-          }}
-        >
-          <div
-            onClick={(e) => e.stopPropagation()}
-            style={{
-              width: '100%',
-              maxWidth: '420px',
-              backgroundColor: '#FFFFFF',
-              borderRadius: '20px',
-              padding: '24px',
-              display: 'flex',
-              flexDirection: 'column',
-              alignItems: 'center',
-              boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.4)',
-              position: 'relative',
-              zIndex: 1000001,
-            }}
-          >
-            {/* Header */}
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', width: '100%', marginBottom: '14px' }}>
-              <div>
-                <h3 style={{ margin: 0, fontSize: '1.15rem', fontWeight: 800, color: '#0F172A' }}>
-                  {settings?.restaurantName || 'Cafe POS'} - UPI Pay
-                </h3>
-                <span style={{ fontSize: '0.75rem', color: '#64748B' }}>
-                  Scan via GPay, PhonePe, Paytm, BHIM
-                </span>
-              </div>
-              <button
-                type="button"
-                onClick={() => setIsQrZoomed(false)}
-                style={{
-                  width: '34px',
-                  height: '34px',
-                  borderRadius: '50%',
-                  border: 'none',
-                  backgroundColor: '#F1F5F9',
-                  color: '#475569',
-                  cursor: 'pointer',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                }}
-              >
-                <X size={18} />
-              </button>
-            </div>
-
-            {/* Amount Banner */}
-            <div
-              style={{
-                width: '100%',
-                backgroundColor: '#EFF6FF',
-                border: '1.5px solid #BFDBFE',
-                borderRadius: '12px',
-                padding: '10px 16px',
-                textAlign: 'center',
-                marginBottom: '16px',
-              }}
-            >
-              <div style={{ fontSize: '0.72rem', fontWeight: 700, color: '#1E40AF', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
-                Total Bill Amount
-              </div>
-              <div style={{ fontSize: '1.85rem', fontWeight: 900, color: '#1D4ED8', marginTop: '2px' }}>
-                ₹{computedModalBill.grandTotal.toFixed(2)}
-              </div>
-            </div>
-
-            {hasConfiguredUpi ? (
-              <>
-                {/* High-Res QR Image */}
-                <div
-                  style={{
-                    padding: '14px',
-                    backgroundColor: '#FFFFFF',
-                    borderRadius: '16px',
-                    border: '2px solid #E2E8F0',
-                    boxShadow: '0 4px 12px rgba(0, 0, 0, 0.08)',
-                    marginBottom: '16px',
-                  }}
-                >
-                  <img
-                    src={`https://api.qrserver.com/v1/create-qr-code/?size=340x340&data=${encodeURIComponent(
-                      `upi://pay?pa=${configuredUpiId}&pn=${encodeURIComponent(settings?.accountHolderName || settings?.restaurantName || 'Cafe')}&am=${computedModalBill.grandTotal.toFixed(2)}&cu=INR`
-                    )}`}
-                    alt="Enlarged UPI QR"
-                    width={270}
-                    height={270}
-                    style={{ display: 'block', borderRadius: '8px' }}
-                  />
-                </div>
-
-                {/* Payee Info */}
-                <div style={{ textAlign: 'center', marginBottom: '16px', width: '100%' }}>
-                  <div style={{ fontSize: '0.88rem', color: '#475569' }}>
-                    UPI ID: <strong style={{ color: '#0F172A' }}>{configuredUpiId}</strong>
-                  </div>
-                  {settings?.accountHolderName && (
-                    <div style={{ fontSize: '0.80rem', color: '#64748B', marginTop: '3px' }}>
-                      Payee: <strong>{settings.accountHolderName}</strong>
-                    </div>
-                  )}
-                  {settings?.bankName && (
-                    <div style={{ fontSize: '0.75rem', color: '#94A3B8', marginTop: '2px' }}>
-                      Bank: {settings.bankName}
-                    </div>
-                  )}
-                </div>
-              </>
-            ) : (
-              <div
-                style={{
-                  padding: '24px 16px',
-                  margin: '16px 0',
-                  borderRadius: '16px',
-                  background: '#FFF7ED',
-                  border: '2px dashed #FDBA74',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  alignItems: 'center',
-                  gap: '12px',
-                  textAlign: 'center',
-                }}
-              >
-                <AlertCircle size={44} color="#EA580C" />
-                <div style={{ fontWeight: 800, fontSize: '1.05rem', color: '#9A3412' }}>
-                  Bank Details / UPI Not Configured
-                </div>
-                <div style={{ fontSize: '0.82rem', color: '#7C2D12', maxWidth: '300px', lineHeight: 1.45 }}>
-                  Customer QR payment enable करण्यासाठी कृपया Settings मध्ये जाऊन तुमचे Bank Details आणि UPI ID भरा.
-                </div>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setIsQrZoomed(false);
-                    navigate('/cafe/settings?tab=bank');
-                  }}
-                  style={{
-                    marginTop: '8px',
-                    backgroundColor: '#EA580C',
-                    color: '#FFFFFF',
-                    border: 'none',
-                    padding: '9px 20px',
-                    borderRadius: '8px',
-                    fontSize: '0.82rem',
-                    fontWeight: 700,
-                    cursor: 'pointer',
-                    boxShadow: '0 2px 6px rgba(234, 88, 12, 0.25)',
-                  }}
-                >
-                  Configure in Settings
-                </button>
-              </div>
-            )}
-
-            <button
-              type="button"
-              onClick={() => setIsQrZoomed(false)}
-              className="cafe-btn cafe-btn--primary"
-              style={{ width: '100%', padding: '12px', fontSize: '0.9rem', borderRadius: '10px' }}
-            >
-              Done / Close
-            </button>
-          </div>
-        </div>,
-        document.body
-      )}
 
       {/* PRINT RECEIPT / TAX INVOICE MODAL */}
       <Modal
@@ -2798,36 +2465,29 @@ export const Payments: React.FC = () => {
             </div>
             ))}
 
-            <div className="modal-footer" style={{ position: 'sticky', bottom: '-20px', margin: '16px -20px -20px -20px', padding: '14px 20px', backgroundColor: 'var(--apple-surface-secondary)', borderTop: '1px solid var(--apple-border)', zIndex: 10, display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
-              <button
-                type="button"
-                onClick={() => activeReceiptBill && openShareInvoiceModal(activeReceiptBill, activeReceiptPayment)}
-                className="cafe-btn cafe-btn--outline"
-                style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}
-                title="Share Invoice Options"
-              >
-                <Share2 size={15} />
-                <span>Share Invoice</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setIsReceiptModalOpen(false)}
-                className="cafe-btn cafe-btn--outline"
-              >
-                Close
-              </button>
-
+            <div className="modal-footer" style={{ position: 'sticky', bottom: '-20px', margin: '16px -20px -20px -20px', padding: '12px 20px', backgroundColor: '#FAF6F0', borderTop: '1px solid #EEDFCF', zIndex: 10, display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
               <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
                 <button
                   type="button"
-                  onClick={handleBrowserPrint}
+                  onClick={() => activeReceiptBill && openShareInvoiceModal(activeReceiptBill, activeReceiptPayment)}
                   className="cafe-btn cafe-btn--outline"
-                  title="Open standard browser print dialog"
+                  style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', backgroundColor: '#FFFFFF', height: '36px', padding: '0 12px', whiteSpace: 'nowrap', fontSize: '0.82rem', fontWeight: 600 }}
+                  title="Share Invoice Options"
                 >
-                  <Printer size={15} />
-                  <span>Browser Dialog</span>
+                  <Share2 size={14} />
+                  <span>Share</span>
                 </button>
+                <button
+                  type="button"
+                  onClick={() => setIsReceiptModalOpen(false)}
+                  className="cafe-btn cafe-btn--outline"
+                  style={{ backgroundColor: '#FFFFFF', height: '36px', padding: '0 14px', whiteSpace: 'nowrap', fontSize: '0.82rem', fontWeight: 600 }}
+                >
+                  Close
+                </button>
+              </div>
 
+              <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
                 <button
                   type="button"
                   onClick={handleDirectHardwarePrint}
@@ -2840,12 +2500,17 @@ export const Payments: React.FC = () => {
                     background: '#16A34A',
                     borderColor: '#16A34A',
                     color: '#FFFFFF',
+                    height: '36px',
+                    padding: '0 14px',
+                    whiteSpace: 'nowrap',
+                    fontSize: '0.82rem',
+                    fontWeight: 700,
                   }}
                   title="Direct 1-Click print to physical thermal printer"
                 >
-                  <Zap size={15} />
+                  <Zap size={14} />
                   <span>
-                    {isPrintingDirect ? 'Printing...' : `Direct Thermal Print ${settings?.receiptCopies === '2' ? '(2 Copies)' : ''}`}
+                    {isPrintingDirect ? 'Printing...' : `Thermal Print ${settings?.receiptCopies === '2' ? '(2x)' : ''}`}
                   </span>
                 </button>
               </div>

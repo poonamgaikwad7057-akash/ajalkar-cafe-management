@@ -70,6 +70,14 @@ public class PlatformBusinessController {
         return ResponseEntity.ok(ApiResponse.ok("Business status updated", businessService.updateBusinessStatus(id, request)));
     }
 
+    @DeleteMapping("/{id}")
+    @Operation(summary = "Permanently delete a non-default business and its tenant records")
+    public ResponseEntity<ApiResponse<Void>> delete(@PathVariable Long id) {
+        SecurityUtils.requirePlatformRoles("SUPER_ADMIN", "PLATFORM_ADMIN");
+        businessService.deleteBusiness(id);
+        return ResponseEntity.ok(ApiResponse.ok("Business deleted permanently", null));
+    }
+
     @GetMapping("/export")
     @Operation(summary = "Export filtered businesses to CSV")
     public ResponseEntity<byte[]> exportCsv(

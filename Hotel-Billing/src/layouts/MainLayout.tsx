@@ -4,6 +4,7 @@ import { Navbar } from '../common/Navbar';
 import { Sidebar } from '../common/Sidebar';
 import { useAuth } from '../context/AuthContext';
 import { useIndustry } from '../context/IndustryContext';
+import { QrOrderNotificationCenter } from '../cafe/components/QrOrderNotificationCenter';
 
 export const MainLayout: React.FC = () => {
   const { isAuthenticated } = useAuth();
@@ -47,6 +48,7 @@ export const MainLayout: React.FC = () => {
           <Outlet />
         </div>
       </main>
+      <QrOrderNotificationCenter />
     </div>
   );
 };

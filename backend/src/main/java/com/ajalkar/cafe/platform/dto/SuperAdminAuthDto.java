@@ -19,6 +19,7 @@ public class SuperAdminAuthDto {
         @NotBlank(message = "Password is required")
         private String password;
 
+        @com.fasterxml.jackson.annotation.JsonAlias({"otpCode", "verificationCode"})
         private String totpCode;
     }
 
@@ -32,6 +33,8 @@ public class SuperAdminAuthDto {
         private String tokenType;
         private long expiresInMs;
         private boolean requiresTwoFactor;
+        private String twoFactorMethod;
+        private String maskedEmail;
         private PlatformUserProfile user;
     }
 

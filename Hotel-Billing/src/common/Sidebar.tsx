@@ -35,20 +35,23 @@ import {
   PieChart,
   ShieldCheck,
   Layers,
+  LifeBuoy,
 } from 'lucide-react'; 
 import { useCafeLanguage } from '../cafe/useCafeLanguage';
+import { getTenantStorageKey } from '../services/cafeService';
  
 export const Sidebar: React.FC = () => { 
   const { activeIndustryCode, selectedIndustry } = useIndustry(); 
-  const { user, selectedBranchId } = useAuth();
+  const { user, business, selectedBranchId } = useAuth();
   const isOwner = isOwnerUser(user);
   const isSingle = isSingleUserUser(user);
   const isBranch = isBranchUser(user);
-  // Upgrade Plan is strictly accessible to primary users (Single Users and Central Admin/Owner).
-  // Branch accounts and outlet staff are strictly forbidden.
-  const canAccessPlans = !isBranch;
+  // In /cafe/* workspace, My Subscription & Upgrade Plan are shown ONLY to Single Users.
+  // Multi-branch Admins manage subscriptions exclusively in /owner/subscription; Sub-branches never see them.
+  const canAccessPlans = isSingle;
   const { language: cafeLang, t, tr } = useCafeLanguage();
   const [cafeLogo, setCafeLogo] = useState<string | null>(null);
+  const [cafeBrandName, setCafeBrandName] = useState<string>(() => business?.name || user?.businessName || 'My Cafe');
   const [isMobileOpen, setIsMobileOpen] = useState(false);
   const navigate = useNavigate();
 
@@ -64,24 +67,54 @@ export const Sidebar: React.FC = () => {
   }, []);
 
   useEffect(() => {
-    const updateLogo = () => {
+    const syncBrandAndLogo = () => {
+      let resolvedLogo: string | null = null;
+      let resolvedName = '';
+
       try {
-        const raw = localStorage.getItem('ajalkar_cafe_settings');
-        if (raw) {
-          const parsed = JSON.parse(raw);
-          if (parsed.settings?.logo) {
-            setCafeLogo(parsed.settings.logo);
-            return;
-          }
+        const tenantKey = getTenantStorageKey(business?.id || user?.businessId, selectedBranchId ?? user?.branchId ?? null);
+        const rawTenant = localStorage.getItem(tenantKey);
+        if (rawTenant) {
+          const parsedTenant = JSON.parse(rawTenant);
+          if (parsedTenant?.settings?.logo) resolvedLogo = parsedTenant.settings.logo;
+          if (parsedTenant?.settings?.restaurantName?.trim()) resolvedName = parsedTenant.settings.restaurantName.trim();
         }
       } catch {}
-      setCafeLogo(null);
+
+      try {
+        const rawLegacy = localStorage.getItem('ajalkar_cafe_settings');
+        if (rawLegacy) {
+          const parsed = JSON.parse(rawLegacy);
+          if (!resolvedLogo && parsed.settings?.logo) resolvedLogo = parsed.settings.logo;
+          if (!resolvedName && parsed.settings?.restaurantName?.trim()) resolvedName = parsed.settings.restaurantName.trim();
+        }
+      } catch {}
+
+      try {
+        const rawOwnerProfile = localStorage.getItem('ajalkar_owner_profile');
+        if (rawOwnerProfile) {
+          const parsedOwner = JSON.parse(rawOwnerProfile);
+          if (!resolvedLogo && parsedOwner?.logo) resolvedLogo = parsedOwner.logo;
+          if (!resolvedName && parsedOwner?.brandName?.trim()) resolvedName = parsedOwner.brandName.trim();
+        }
+      } catch {}
+
+      if (!resolvedName) {
+        resolvedName = business?.name || user?.businessName || 'My Cafe';
+      }
+
+      setCafeLogo(resolvedLogo);
+      setCafeBrandName(resolvedName);
     };
 
-    updateLogo();
-    window.addEventListener('cafe_data_updated', updateLogo);
-    return () => window.removeEventListener('cafe_data_updated', updateLogo);
-  }, []); 
+    syncBrandAndLogo();
+    window.addEventListener('cafe_data_updated', syncBrandAndLogo);
+    window.addEventListener('owner_profile_updated', syncBrandAndLogo);
+    return () => {
+      window.removeEventListener('cafe_data_updated', syncBrandAndLogo);
+      window.removeEventListener('owner_profile_updated', syncBrandAndLogo);
+    };
+  }, [business?.id, business?.name, user?.businessId, user?.businessName, user?.branchId, selectedBranchId]); 
  
   const getIndustryTheme = () => {
     return {
@@ -155,27 +188,8 @@ export const Sidebar: React.FC = () => {
                   letterSpacing: '-0.01em',
                 }}
               >
-                AJALKAR
+                {cafeBrandName}
               </h2>
-              <span
-                style={{
-                  fontSize: '0.67rem',
-                  color: isOwner ? '#2563EB' : 'var(--text-secondary, #787774)',
-                  fontWeight: 700,
-                  letterSpacing: '0.04em',
-                  textTransform: 'uppercase',
-                }}
-              >
-                {activeIndustryCode === 'HOTEL'
-                  ? isOwner
-                    ? tr('Hotel Admin / Owner')
-                    : tr('Hotel Branch POS')
-                  : activeIndustryCode === 'MESS'
-                  ? tr('Mess & Tiffin')
-                  : activeIndustryCode === 'CAFE'
-                  ? tr('Boutique CafÃ©')
-                  : selectedIndustry?.name || tr('Workspace')}
-              </span>
             </div>
           </div>
           <button
@@ -263,7 +277,7 @@ export const Sidebar: React.FC = () => {
                       {t.nav?.ownerAdminPanel || tr('Owner Admin Panel')}
                     </div>
                     <div style={{ fontSize: '0.65rem', color: '#FBBF24', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.04em' }}>
-                      {t.nav?.multiBranchCentral || tr('Multi-Branch Central âž”')}
+                      {t.nav?.multiBranchCentral || tr('Multi-Branch Central')}
                     </div>
                   </div>
                 </button>
@@ -276,27 +290,27 @@ export const Sidebar: React.FC = () => {
               <> 
                 <NavLink to="/cafe/dashboard" className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}> 
                   <LayoutDashboard size={18} /> 
-                  <span>{t.nav?.cafeOverview || (cafeLang === 'Hindi' ? 'à¤¡à¥ˆà¤¶à¤¬à¥‹à¤°à¥à¤¡ à¤“à¤µà¤°à¤µà¥à¤¯à¥‚' : cafeLang === 'Marathi' ? 'à¤¡à¥…à¤¶à¤¬à¥‹à¤°à¥à¤¡ à¤“à¤µà¥à¤¹à¤°à¤µà¥à¤¹à¥à¤¯à¥‚' : 'Cafe Overview')}</span> 
+                  <span>{t.nav?.cafeOverview || (cafeLang === 'Hindi' ? 'डैशबोर्ड ओवरव्यू' : cafeLang === 'Marathi' ? 'डॅशबोर्ड ओव्हरव्ह्यू' : 'Cafe Overview')}</span> 
                 </NavLink> 
                 <NavLink to="/cafe/pos" className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}> 
                   <ShoppingBag size={18} /> 
-                  <span>{t.nav?.livePos || (cafeLang === 'Hindi' ? 'à¤²à¤¾à¤‡à¤µ à¤¬à¤¿à¤²à¤¿à¤‚à¤— (POS)' : cafeLang === 'Marathi' ? 'à¤²à¤¾à¤ˆà¤µà¥à¤¹ à¤¬à¤¿à¤²à¤¿à¤‚à¤— (POS)' : 'Live POS Billing')}</span> 
+                  <span>{t.nav?.livePos || (cafeLang === 'Hindi' ? 'लाइव बिलिंग (POS)' : cafeLang === 'Marathi' ? 'à¤²à¤¾à¤ˆà¤µà¥à¤¹ à¤¬à¤¿à¤²à¤¿à¤‚à¤— (POS)' : 'Live POS Billing')}</span> 
                 </NavLink> 
                 <NavLink to="/cafe/tables" className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}> 
                   <Grid size={18} /> 
-                  <span>{t.nav?.floorLayout || (cafeLang === 'Hindi' ? 'à¤«à¥à¤²à¥‹à¤° à¤Ÿà¥‡à¤¬à¤² à¤²à¥‡à¤†à¤‰à¤Ÿ' : cafeLang === 'Marathi' ? 'à¤«à¥à¤²à¥‹à¤…à¤° à¤Ÿà¥‡à¤¬à¤² à¤²à¥‡à¤†à¤‰à¤Ÿ' : 'Floor Table Layout')}</span> 
+                  <span>{t.nav?.floorLayout || (cafeLang === 'Hindi' ? 'फ्लोर टेबल लेआउट' : cafeLang === 'Marathi' ? 'फ्लोअर टेबल लेआउट' : 'Floor Table Layout')}</span> 
                 </NavLink> 
                 <NavLink to="/cafe/payments" className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}> 
                   <CreditCard size={18} /> 
-                  <span>{t.nav?.payments || (cafeLang === 'Hindi' ? 'à¤­à¥à¤—à¤¤à¤¾à¤¨ à¤à¤µà¤‚ à¤°à¤¸à¥€à¤¦à¥‡à¤‚' : cafeLang === 'Marathi' ? 'à¤ªà¥‡à¤®à¥‡à¤‚à¤Ÿ à¤†à¤£à¤¿ à¤ªà¤¾à¤µà¤¤à¥à¤¯à¤¾' : 'Payments')}</span> 
+                  <span>{t.nav?.payments || (cafeLang === 'Hindi' ? 'भुगतान एवं रसीदें' : cafeLang === 'Marathi' ? 'पेमेंट आणि पावत्या' : 'Payments')}</span> 
                 </NavLink> 
                 <NavLink to="/cafe/kitchen" className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}> 
                   <Flame size={18} /> 
-                  <span>{t.nav?.kitchenKot || (cafeLang === 'Hindi' ? 'à¤°à¤¸à¥‹à¤ˆ / KOT' : cafeLang === 'Marathi' ? 'à¤¸à¥à¤µà¤¯à¤‚à¤ªà¤¾à¤•à¤˜à¤° / KOT' : 'Kitchen / KOT')}</span> 
+                  <span>{t.nav?.kitchenKot || (cafeLang === 'Hindi' ? 'रसोई / KOT' : cafeLang === 'Marathi' ? 'स्वयंपाकघर / KOT' : 'Kitchen / KOT')}</span> 
                 </NavLink> 
                 <NavLink to="/cafe/menu" className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}> 
                   <Coffee size={18} /> 
-                  <span>{t.nav?.menuPricing || (cafeLang === 'Hindi' ? 'à¤®à¥‡à¤¨à¥‚ à¤”à¤° à¤®à¥‚à¤²à¥à¤¯' : cafeLang === 'Marathi' ? 'à¤®à¥‡à¤¨à¥‚ à¤µ à¤•à¤¿à¤‚à¤®à¤¤à¥€' : 'Menu & Pricing')}</span> 
+                  <span>{t.nav?.menuPricing || (cafeLang === 'Hindi' ? 'मेनू और मूल्य' : cafeLang === 'Marathi' ? 'मेनू व किंमती' : 'Menu & Pricing')}</span> 
                 </NavLink> 
                 <NavLink to="/cafe/reports" className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}> 
                   <BarChart3 size={18} /> 
@@ -305,13 +319,17 @@ export const Sidebar: React.FC = () => {
                 <NavLink to="/cafe/settings" className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}> 
                   <SettingsIcon size={18} /> 
                   <span>{t.nav?.settings || (cafeLang === 'Hindi' ? 'à¤¸à¥‡à¤Ÿà¤¿à¤‚à¤—à¥à¤¸' : cafeLang === 'Marathi' ? 'à¤¸à¥‡à¤Ÿà¤¿à¤‚à¤—à¥à¤œ' : 'Settings')}</span> 
+                </NavLink> 
+                <NavLink to="/cafe/support" className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}> 
+                  <LifeBuoy size={18} /> 
+                  <span>{tr('Support & Complaints')}</span> 
                 </NavLink>
                 {canAccessPlans && (
-                  <NavLink to="/cafe/plans" className={({ isActive }) => `nav-item ${isActive ? 'active' : ''}`}>
+                  <NavLink to="/cafe/subscription" className={({ isActive }) => `nav-item ${isActive || location.pathname === '/cafe/plans' ? 'active' : ''}`}>
                     <Crown size={18} />
-                    <span>{tr('Subscription & Plans')}</span>
+                    <span>{tr('My Subscription')}</span>
                   </NavLink>
-                )}
+                )} 
               </> 
             )} 
           </nav> 
@@ -332,7 +350,7 @@ export const Sidebar: React.FC = () => {
             <div style={{ display: 'flex', alignItems: 'center', gap: '7px', marginBottom: '4px' }}> 
               <Crown size={15} color="#C18553" /> 
               <span style={{ fontSize: '0.82rem', fontWeight: 600, color: 'var(--text-primary, #37352F)' }}>
-                {getTrialInfo(user?.businessId).planName || 'Cafe Subscription Plan'}
+                Bistro POS Pro Plan
               </span> 
             </div> 
             <p style={{ fontSize: '0.72rem', color: getTrialInfo(user?.businessId).isExpiringSoon ? '#DC2626' : 'var(--text-secondary, #787774)', fontWeight: getTrialInfo(user?.businessId).isExpiringSoon ? 700 : 400, marginBottom: '10px', marginTop: '2px' }}> 

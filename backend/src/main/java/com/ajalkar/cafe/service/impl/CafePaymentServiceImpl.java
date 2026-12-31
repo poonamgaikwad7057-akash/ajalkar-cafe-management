@@ -206,17 +206,7 @@ public class CafePaymentServiceImpl implements CafePaymentService {
 
         // 3. Status checks
         if (bill.getStatus() == BillStatus.CANCELLED) {
-            log.info("Un-cancelling bill {} to allow payment settlement", bill.getBillNumber());
-            bill.setStatus(BillStatus.BILL_REQUESTED);
-            billRepository.save(bill);
-            if (bill.getOrderId() != null) {
-                orderRepository.findById(bill.getOrderId()).ifPresent(ord -> {
-                    if (ord.getStatus() == OrderStatus.CANCELLED) {
-                        ord.setStatus(OrderStatus.BILL_REQUESTED);
-                        orderRepository.save(ord);
-                    }
-                });
-            }
+            throw new IllegalArgumentException("Cannot process payment for cancelled bill: " + bill.getBillNumber());
         }
 
         if (bill.getStatus() == BillStatus.PAID) {
@@ -298,28 +288,23 @@ public class CafePaymentServiceImpl implements CafePaymentService {
         BigDecimal amount = request.getAmount();
         if (amount == null || amount.compareTo(BigDecimal.ZERO) <= 0) {
             amount = bill.getGrandTotal();
-        } else {
-            // Reconcile client calculated total, discount or rounding adjustments seamlessly
-            if (bill.getGrandTotal() == null || bill.getGrandTotal().subtract(amount).abs().compareTo(BigDecimal.valueOf(0.01)) > 0) {
-                log.info("Reconciling bill grand total from {} to settlement amount {}", bill.getGrandTotal(), amount);
-                bill.setGrandTotal(amount);
-                billRepository.save(bill);
-                if (order != null) {
-                    order.setTotalAmount(amount);
-                    orderRepository.save(order);
-                }
-            }
+        } else if (bill.getGrandTotal() != null
+                && bill.getGrandTotal().subtract(amount).abs().compareTo(new BigDecimal("0.01")) > 0) {
+            throw new IllegalArgumentException(
+                    "Payment amount (" + amount + ") does not match bill grand total (" + bill.getGrandTotal() + ")");
+        } else if (bill.getGrandTotal() == null) {
+            bill.setGrandTotal(amount);
+            billRepository.save(bill);
         }
 
         BigDecimal changeAmount = null;
         BigDecimal tendered = request.getTenderedAmount();
-        if (request.getPaymentMethod() == PaymentMethod.CASH) {
-            if (tendered != null && tendered.compareTo(amount) < 0) {
-                tendered = amount;
+        if (request.getPaymentMethod() == PaymentMethod.CASH && tendered != null) {
+            if (tendered.compareTo(amount) < 0) {
+                throw new IllegalArgumentException(
+                        "Cash tendered amount (" + tendered + ") must be at least the bill grand total (" + amount + ")");
             }
-            if (tendered != null) {
-                changeAmount = tendered.subtract(amount).max(BigDecimal.ZERO);
-            }
+            changeAmount = tendered.subtract(amount).max(BigDecimal.ZERO);
         }
 
         // 6. Verify method against settings
@@ -464,7 +449,7 @@ public class CafePaymentServiceImpl implements CafePaymentService {
                     .findFirst().orElse(null);
         }
         if (table != null) {
-            boolean autoFree = request.getAutoFreeTable() == null || Boolean.TRUE.equals(request.getAutoFreeTable());
+            boolean autoFree = Boolean.TRUE.equals(request.getAutoFreeTable());
             if (autoFree) {
                 table.setStatus(TableStatus.AVAILABLE);
                 table.setCurrentOrderId(null);

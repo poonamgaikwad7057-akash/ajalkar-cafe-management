@@ -416,6 +416,7 @@ export const GetStartedPage: React.FC = () => {
   const [confirmPassword, setConfirmPassword] = useState<string>('');
   const [showAdminPassword, setShowAdminPassword] = useState<boolean>(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState<boolean>(false);
+  const [acceptedTermsPrivacy, setAcceptedTermsPrivacy] = useState<boolean>(false);
 
   // Step 3: Plan Selection
   const [billingCycle, setBillingCycle] = useState<'MONTHLY' | 'ANNUAL'>('MONTHLY');
@@ -440,11 +441,11 @@ export const GetStartedPage: React.FC = () => {
                 : p.durationMonths
                 ? `${p.durationMonths} Months`
                 : `${p.durationDays || 365} Days`,
-            gstLabel: `Base ₹${Number(p.basePrice || 0).toLocaleString('en-IN')} + ${p.gstRate ?? 18}% GST (${p.branchEligibility || 'PER_BRANCH'})`,
+            gstLabel: `Base ₹${Number(p.basePrice || 0).toLocaleString('en-IN')} + ${p.gstRate ?? 18}% GST (Includes Sub-Branches)`,
             description: p.description || 'Complete Cafe POS, KOT, GST & Cloud Sync license.',
             isPopular: p.planType === 'YEARLY',
             features: [
-              `Up to ${p.userLimit || 25} Users (${p.branchEligibility || 'PER_BRANCH'})`,
+              `Up to ${p.userLimit || 25} Users (All Business Outlets)`,
               'Live Cafe POS, KOT & Table Floor Layout',
               'GST Billing, Tax Reports & Cloud Sync',
               p.planType === 'LIFETIME'
@@ -521,6 +522,8 @@ export const GetStartedPage: React.FC = () => {
         if (value !== adminPassword) return 'Passwords do not match';
         return '';
       }
+      case 'acceptedTermsPrivacy':
+        return value === 'true' ? '' : 'You must accept the Terms & Conditions and Privacy Policy to register';
       default:
         return '';
     }
@@ -632,11 +635,12 @@ export const GetStartedPage: React.FC = () => {
 
   /** Full re-validation for Step 1 (Business Registration Setup). Marks all fields touched so errors render. */
   const validateStep1 = () => {
-    const fields = ['businessName', 'ownerName', 'businessType', 'userRole', 'mobile', 'email', 'address', 'city', 'state', 'gstin'];
+    const fields = ['businessName', 'ownerName', 'businessType', 'userRole', 'mobile', 'email', 'address', 'city', 'state', 'gstin', 'acceptedTermsPrivacy'];
     if (!isAuthenticated) fields.push('adminPassword', 'confirmPassword');
 
     const values: Record<string, string> = {
       businessName, ownerName, businessType, userRole, mobile, email, address, city, state, gstin, adminPassword, confirmPassword,
+      acceptedTermsPrivacy: acceptedTermsPrivacy ? 'true' : 'false',
     };
 
     const errors: Record<string, string> = {};
@@ -697,6 +701,10 @@ export const GetStartedPage: React.FC = () => {
       adminPassword: adminPassword || undefined,
       businessType: businessType || 'SINGLE',
       userRole: userRole || 'ADMIN_OWNER',
+      termsAccepted: acceptedTermsPrivacy,
+      privacyAccepted: acceptedTermsPrivacy,
+      legalVersion: '1.0',
+      consentSource: 'WEB',
     };
 
     localStorage.setItem('ajalkar_industry', selectedIndustryType);
@@ -944,7 +952,7 @@ export const GetStartedPage: React.FC = () => {
                 <button
                   type="button"
                   id="getstarted-login-btn"
-                  onClick={() => setShowLoginModal(true)}
+                  onClick={() => navigate('/login?industry=cafe')}
                   style={{
                     display: 'inline-flex',
                     alignItems: 'center',
@@ -1968,6 +1976,59 @@ export const GetStartedPage: React.FC = () => {
                 </div>
               )}
             </div>
+
+              {/* Mandatory Terms & Conditions + Privacy Policy Consent */}
+              <div
+                style={{
+                  marginTop: '8px',
+                  padding: '14px 16px',
+                  borderRadius: '12px',
+                  border: shouldShow('acceptedTermsPrivacy') ? '1.5px solid #DC2626' : '1px solid #E7E5E4',
+                  backgroundColor: shouldShow('acceptedTermsPrivacy') ? '#FEF2F2' : '#FAF7F2',
+                }}
+              >
+                <label style={{ display: 'flex', alignItems: 'flex-start', gap: '10px', cursor: 'pointer', fontSize: '0.86rem', color: '#37352F', lineHeight: 1.5 }}>
+                  <input
+                    type="checkbox"
+                    checked={acceptedTermsPrivacy}
+                    onChange={(e) => {
+                      const next = e.target.checked;
+                      setAcceptedTermsPrivacy(next);
+                      markTouched('acceptedTermsPrivacy');
+                      validateAndSet('acceptedTermsPrivacy', next ? 'true' : 'false');
+                    }}
+                    style={{ width: '17px', height: '17px', marginTop: '2px', accentColor: selectedBusinessOption?.themeColor || '#8C5B3D', cursor: 'pointer', flexShrink: 0 }}
+                  />
+                  <span>
+                    I have read and agree to the{' '}
+                    <a
+                      href="/terms-and-conditions"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      style={{ color: selectedBusinessOption?.themeColor || '#8C5B3D', fontWeight: 700, textDecoration: 'underline' }}
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      Terms &amp; Conditions
+                    </a>{' '}
+                    and{' '}
+                    <a
+                      href="/privacy-policy"
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      style={{ color: selectedBusinessOption?.themeColor || '#8C5B3D', fontWeight: 700, textDecoration: 'underline' }}
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      Privacy Policy
+                    </a>{' '}
+                    (including 28-Day Free Trial, GST billing, and Subscription terms). <span style={{ color: '#DC2626' }}>*</span>
+                  </span>
+                </label>
+                {shouldShow('acceptedTermsPrivacy') && (
+                  <div style={{ color: '#DC2626', fontSize: '0.78rem', fontWeight: 600, marginTop: '6px' }}>
+                    {formErrors.acceptedTermsPrivacy}
+                  </div>
+                )}
+              </div>
 
             {/* Navigation Buttons Footer */}
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: '36px', paddingTop: '20px', borderTop: '1px solid #E7E5E4' }}>

@@ -116,9 +116,15 @@ public class CafeOwnerAnalyticsDto {
         private BigDecimal taxCollected;
         private BigDecimal cgst;
         private BigDecimal sgst;
+        private BigDecimal igst;
         private BigDecimal discounts;
         private long totalItemsDispensed;
+        private long totalInvoicesCount;
+        private long totalKotCount;
+        private BigDecimal actualPaymentsCollected;
         private BigDecimal operatingExpenses;
+        private BigDecimal totalPurchaseOutflow;
+        private BigDecimal estimatedBusinessNetProfit;
         private BigDecimal netSurplus;
         private double salesGrowth;
         private String timeframe;

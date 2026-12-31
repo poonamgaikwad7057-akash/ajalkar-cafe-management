@@ -25,6 +25,7 @@ import { CafeRefreshButton } from '../components/CafeRefreshButton';
 import { toast } from '../services/cafeToastService';
 import { COLORS, FONT_SIZES, RADIUS, SHADOWS, SPACING } from '../theme/cafeTheme';
 import { Feather } from '@expo/vector-icons';
+import { RupeeAwareIcon } from '../components/RupeeAwareIcon';
 import { useNavigation, useFocusEffect } from '@react-navigation/native';
 import { GsapScreenWrapper, GsapAnimatedItem, GsapPressable, GsapPulse } from '../components/GsapScreenWrapper';
 import { SettleBillModal } from '../components/SettleBillModal';
@@ -1369,13 +1370,13 @@ export const PaymentsScreen: React.FC = () => {
                       </GsapPressable>
                     ) : (
                       <View style={styles.paidMethodBadge}>
-                        <Feather
+                        <RupeeAwareIcon
                           name={
                             item.paymentMethod?.toUpperCase().includes('UPI') || item.paymentMethod?.toUpperCase().includes('QR')
                               ? 'smartphone'
                               : item.paymentMethod?.toUpperCase().includes('CARD') || item.paymentMethod?.toUpperCase().includes('POS')
                               ? 'credit-card'
-                              : 'dollar-sign'
+                              : 'currency-rupee'
                           }
                           size={13}
                           color={COLORS.success}

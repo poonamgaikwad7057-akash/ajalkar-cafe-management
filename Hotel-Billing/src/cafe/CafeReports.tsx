@@ -1,8 +1,9 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { createPortal } from 'react-dom';
+import { useNavigate } from 'react-router-dom';
 import {
   TrendingUp,
-  Receipt,
+  ReceiptIndianRupee,
   ShoppingBag,
   CreditCard,
   Calendar,
@@ -26,7 +27,6 @@ import {
   Plus,
   Edit2,
   Trash2,
-  Eye,
   ChevronLeft,
   Tag,
   Zap,
@@ -41,6 +41,7 @@ import {
   User,
   Mail,
   Send,
+  Clock,
 } from 'lucide-react';
 import { api } from '../services/api';
 import { cafeService } from '../services/cafeService';
@@ -254,12 +255,14 @@ const useCountUp = (endValue: number, duration = 750): number => {
 };
 
 export const CafeReports: React.FC<CafeReportsProps> = ({
+  onNavigateToMenu,
   branchId: branchIdProp,
   branchName,
   initialDateFilter,
   hideHeaderNavigation = false,
   readOnly = false,
 }) => {
+  const navigate = useNavigate();
   const isReadOnly = readOnly || hideHeaderNavigation;
   const { user, selectedBranchId } = useAuth();
   const branchId = useMemo(() => {
@@ -306,7 +309,7 @@ export const CafeReports: React.FC<CafeReportsProps> = ({
         {
           id: 'Expenses' as MainTab,
           label: 'Expenses',
-          icon: <Receipt size={15} />,
+          icon: <ReceiptIndianRupee size={15} />,
           desc: 'Daily & monthly expense history, vouchers, and operating costs',
         },
         {
@@ -385,10 +388,6 @@ export const CafeReports: React.FC<CafeReportsProps> = ({
   const [formExpensePaymentMethod, setFormExpensePaymentMethod] = useState<'Cash' | 'UPI' | 'Card'>('Cash');
   const [formExpensePaidTo, setFormExpensePaidTo] = useState('');
   const [formExpenseDescription, setFormExpenseDescription] = useState('');
-
-  // View Expense Modal State
-  const [viewExpenseModalVisible, setViewExpenseModalVisible] = useState(false);
-  const [selectedExpense, setSelectedExpense] = useState<CafeExpense | null>(null);
 
   const expenseStorageKey = useMemo(() => {
     return `@cafe_expenses_${businessId || 'default'}_branch_${branchId || 'ALL'}`;
@@ -472,7 +471,7 @@ export const CafeReports: React.FC<CafeReportsProps> = ({
       const bParam = (branchId && branchId !== 'ALL') ? Number(branchId) : undefined;
       const [orderList, billList, paymentList, menuList, settingsData] = await Promise.all([
         cafeService.getOrders(businessId, undefined, bParam),
-        cafeService.getBills(businessId, undefined, bParam).catch(() => []),
+        cafeService.getBills(String(businessId), undefined, bParam).catch(() => []),
         cafeService.getPayments(undefined, bParam),
         cafeService.getMenuItems(businessId),
         cafeService.getSettings(),
@@ -538,11 +537,10 @@ export const CafeReports: React.FC<CafeReportsProps> = ({
 
   // Keyboard shortcut (Escape) & background scroll lock for Report Modal & Expense Modals
   useEffect(() => {
-    if (!isReportModalOpen && !expenseModalVisible && !viewExpenseModalVisible) return;
+    if (!isReportModalOpen && !expenseModalVisible) return;
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         if (expenseModalVisible) setExpenseModalVisible(false);
-        else if (viewExpenseModalVisible) setViewExpenseModalVisible(false);
         else if (isReportModalOpen) setIsReportModalOpen(false);
       }
     };
@@ -553,7 +551,7 @@ export const CafeReports: React.FC<CafeReportsProps> = ({
       document.body.style.overflow = prevOverflow;
       window.removeEventListener('keydown', handleKeyDown);
     };
-  }, [isReportModalOpen, expenseModalVisible, viewExpenseModalVisible]);
+  }, [isReportModalOpen, expenseModalVisible]);
 
   // Compute timestamp boundaries for active date filter
   const filterRange = useMemo(() => {
@@ -1109,7 +1107,6 @@ export const CafeReports: React.FC<CafeReportsProps> = ({
     setFormExpensePaymentMethod(validMethod);
     setFormExpensePaidTo(exp.paidTo || '');
     setFormExpenseDescription(exp.description || exp.notes || '');
-    setViewExpenseModalVisible(false);
     setExpenseModalVisible(true);
   };
 
@@ -1160,7 +1157,7 @@ export const CafeReports: React.FC<CafeReportsProps> = ({
           vendor: formExpensePaidTo.trim() || undefined,
           paymentMode: formExpensePaymentMethod,
           amount: Math.round(amt),
-          notes: formExpenseNotes.trim() || formExpenseDescription.trim() || undefined,
+          notes: formExpenseDescription.trim() || undefined,
         },
         businessId
       ).then((res) => {
@@ -1199,10 +1196,6 @@ export const CafeReports: React.FC<CafeReportsProps> = ({
     if (window.confirm(`Are you sure you want to permanently delete expense "${exp.id} - ${exp.name}"?`)) {
       const updated = expenses.filter((e) => e.id !== exp.id);
       saveExpenses(updated);
-      if (selectedExpense?.id === exp.id) {
-        setViewExpenseModalVisible(false);
-        setSelectedExpense(null);
-      }
 
       // Persist delete directly to backend database!
       const numId = exp.numericId || parseInt(exp.id.replace(/\D/g, ''), 10);
@@ -1214,11 +1207,6 @@ export const CafeReports: React.FC<CafeReportsProps> = ({
 
       showToast('success', `Expense ${exp.id} deleted`);
     }
-  };
-
-  const handleOpenViewExpense = (exp: CafeExpense) => {
-    setSelectedExpense(exp);
-    setViewExpenseModalVisible(true);
   };
 
   // Open Executive Report Modal
@@ -1485,56 +1473,6 @@ export const CafeReports: React.FC<CafeReportsProps> = ({
         <div className="no-print">
           <CafePageHeader
             title={dict.reports.title}
-            badge={
-              <div style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
-                <span
-                  style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '6px',
-                    fontSize: '0.72rem',
-                    fontWeight: 700,
-                    padding: '3px 9px',
-                    borderRadius: '20px',
-                    background: '#EDF3EC',
-                    color: '#059669',
-                    border: '1px solid #D3E5D2',
-                    letterSpacing: '0.02em',
-                  }}
-                  className="reports-live-indicator"
-                >
-                  <span
-                    style={{
-                      width: '6px',
-                      height: '6px',
-                      borderRadius: '50%',
-                      backgroundColor: '#059669',
-                    }}
-                    className="reports-live-dot"
-                  />
-                  {dict.common.realTime || 'Real-time'}
-                </span>
-                <span
-                  style={{
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: '5px',
-                    fontSize: '0.72rem',
-                    fontWeight: 700,
-                    padding: '3px 9px',
-                    borderRadius: '20px',
-                    background: '#EFF6FF',
-                    color: '#1D4ED8',
-                    border: '1px solid #BFDBFE',
-                  }}
-                  title="Automatic Daily Backup and Report Email triggers daily at 11:00 PM IST"
-                >
-                  <Clock size={11} color="#2563EB" />
-                  Auto Backup: 11:00 PM IST
-                </span>
-              </div>
-            }
-            subtitle={dict.reports.subtitle}
             actions={
                 <div style={styles.headerActions}>
                   <div style={styles.dateFilterWrapper}>
@@ -1635,63 +1573,6 @@ export const CafeReports: React.FC<CafeReportsProps> = ({
                             </div>
                           </div>
                         </button>
-
-                        <div style={{ height: '1px', backgroundColor: '#E2E8F0', margin: '4px 0' }} />
-
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setShowExportMenu(false);
-                            handleDownloadDailyPdf();
-                          }}
-                          className="reports-export-dropdown-item"
-                        >
-                          <FileText size={16} color="#2563EB" />
-                          <div>
-                            <div style={{ fontWeight: 600, fontSize: '0.86rem' }}>Daily Backup PDF</div>
-                            <div style={{ fontSize: '0.72rem', color: 'var(--apple-text-tertiary, #78716C)' }}>
-                              Sales, GST & P&L Document (.pdf)
-                            </div>
-                          </div>
-                        </button>
-
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setShowExportMenu(false);
-                            handleDownloadDailyExcel();
-                          }}
-                          className="reports-export-dropdown-item"
-                        >
-                          <FileSpreadsheet size={16} color="#059669" />
-                          <div>
-                            <div style={{ fontWeight: 600, fontSize: '0.86rem' }}>Daily Backup Excel</div>
-                            <div style={{ fontSize: '0.72rem', color: 'var(--apple-text-tertiary, #78716C)' }}>
-                              Complete Multi-Sheet (.xlsx)
-                            </div>
-                          </div>
-                        </button>
-
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setShowExportMenu(false);
-                            handleTriggerDailyBackupEmail();
-                          }}
-                          disabled={backupEmailSending}
-                          className="reports-export-dropdown-item"
-                          style={{ backgroundColor: '#F0FDF4' }}
-                        >
-                          <Send size={16} color="#16A34A" />
-                          <div>
-                            <div style={{ fontWeight: 700, fontSize: '0.86rem', color: '#15803D' }}>
-                              {backupEmailSending ? 'Dispatching Emails...' : 'Send Daily Backup Email Now'}
-                            </div>
-                            <div style={{ fontSize: '0.72rem', color: '#166534' }}>
-                              Email PDF & XLSX to Registered Users
-                            </div>
-                          </div>
-                        </button>
                       </div>
                     )}
                   </div>
@@ -1700,38 +1581,6 @@ export const CafeReports: React.FC<CafeReportsProps> = ({
             />
           </div>
         )}
-
-      {/* Top KPI Cards (Summary) */}
-      <CafeStatGrid minWidth="200px" style={{ marginBottom: '20px' }}>
-        <CafeStatCard
-          className="reports-overview-kpi-card"
-          label={dict.reports.totalNetRevenue}
-          value={formatMoney(animatedTotalRevenue)}
-          variant="green"
-          icon={<TrendingUp size={20} />}
-        />
-        <CafeStatCard
-          className="reports-overview-kpi-card"
-          label={dict.reports.totalBillsCount}
-          value={animatedTotalOrdersCount.toLocaleString()}
-          variant="blue"
-          icon={<Receipt size={20} />}
-        />
-        <CafeStatCard
-          className="reports-overview-kpi-card"
-          label={dict.reports.avgOrderValue}
-          value={formatMoney(animatedAverageOrderValue)}
-          variant="amber"
-          icon={<IndianRupee size={20} />}
-        />
-        <CafeStatCard
-          className="reports-overview-kpi-card"
-          label={dict.reports.taxCollected}
-          value={formatMoney(animatedTotalTaxCollected)}
-          variant="red"
-          icon={<Receipt size={20} />}
-        />
-      </CafeStatGrid>
 
       {/* 1. Primary Modern Segmented Navigation Tabs Bar */}
       <div className="reports-segmented-tabs-wrapper no-print">
@@ -2063,7 +1912,7 @@ export const CafeReports: React.FC<CafeReportsProps> = ({
             <CafeStatCard
               label="MONTHLY EXPENSES"
               value={formatMoney(animatedMonthlyExpense)}
-              icon={<Receipt size={16} />}
+              icon={<ReceiptIndianRupee size={16} />}
               variant="amber"
             />
             <CafeStatCard
@@ -2189,7 +2038,7 @@ export const CafeReports: React.FC<CafeReportsProps> = ({
                       <th>Paid To</th>
                       <th style={{ width: '115px' }}>Mode</th>
                       <th style={{ textAlign: 'right', width: '130px' }}>Amount (₹)</th>
-                      <th style={{ textAlign: 'center', width: '125px' }}>Actions</th>
+                      {!isReadOnly && <th style={{ textAlign: 'center', width: '110px' }}>Actions</th>}
                     </tr>
                   </thead>
                   <tbody>
@@ -2252,38 +2101,28 @@ export const CafeReports: React.FC<CafeReportsProps> = ({
                         <td style={{ textAlign: 'right', fontWeight: 800, fontSize: '1rem', color: '#DC2626', whiteSpace: 'nowrap' }}>
                           ₹{Number(exp.amount).toLocaleString('en-IN')}
                         </td>
-                        <td style={{ textAlign: 'center' }}>
-                          <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
-                            <button
-                              type="button"
-                              className="reports-expense-action-btn"
-                              onClick={() => handleOpenViewExpense(exp)}
-                              title="View details"
-                            >
-                              <Eye size={15} color="#C18553" />
-                            </button>
-                            {!isReadOnly && (
-                              <>
-                                <button
-                                  type="button"
-                                  className="reports-expense-action-btn"
-                                  onClick={() => handleOpenEditExpense(exp)}
-                                  title="Edit expense"
-                                >
-                                  <Edit2 size={15} color="#8C5B3D" />
-                                </button>
-                                <button
-                                  type="button"
-                                  className="reports-expense-action-btn delete"
-                                  onClick={() => handleDeleteExpense(exp)}
-                                  title="Delete expense"
-                                >
-                                  <Trash2 size={15} color="#C74646" />
-                                </button>
-                              </>
-                            )}
-                          </div>
-                        </td>
+                        {!isReadOnly && (
+                          <td style={{ textAlign: 'center' }}>
+                            <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                              <button
+                                type="button"
+                                className="reports-expense-action-btn"
+                                onClick={() => handleOpenEditExpense(exp)}
+                                title="Edit expense"
+                              >
+                                <Edit2 size={15} color="#8C5B3D" />
+                              </button>
+                              <button
+                                type="button"
+                                className="reports-expense-action-btn delete"
+                                onClick={() => handleDeleteExpense(exp)}
+                                title="Delete expense"
+                              >
+                                <Trash2 size={15} color="#C74646" />
+                              </button>
+                            </div>
+                          </td>
+                        )}
                       </tr>
                     ))}
                   </tbody>
@@ -2527,7 +2366,7 @@ export const CafeReports: React.FC<CafeReportsProps> = ({
                 },
               ]}
               emptyState={{
-                icon: <Receipt size={24} />,
+                icon: <ReceiptIndianRupee size={24} />,
                 title: 'No orders found for this period',
                 description: 'Completed orders for the selected time filter will show here.',
               }}
@@ -3945,120 +3784,6 @@ export const CafeReports: React.FC<CafeReportsProps> = ({
             >
               <Check size={15} />
               <span>{expenseModalMode === 'ADD' ? 'Save Expense' : 'Update Expense'}</span>
-            </button>
-          </div>
-        </div>
-      </div>,
-      document.body
-    )}
-
-    {/* View Expense Details Modal (Portal) */}
-    {viewExpenseModalVisible && selectedExpense && createPortal(
-      <div
-        className="reports-expense-modal-backdrop"
-        onClick={(e) => {
-          if (e.target === e.currentTarget) setViewExpenseModalVisible(false);
-        }}
-      >
-        <div className="reports-expense-modal-card" style={{ maxWidth: '460px' }} onClick={(e) => e.stopPropagation()}>
-          <div className="reports-expense-modal-header">
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-              <span className="reports-expense-badge-id">{selectedExpense.id}</span>
-              <span
-                className="reports-expense-category-pill"
-                style={{
-                  backgroundColor: `${getCategoryColor(selectedExpense.category)}18`,
-                  color: getCategoryColor(selectedExpense.category),
-                }}
-              >
-                {getCategoryIcon(selectedExpense.category)}
-                <span>{selectedExpense.category}</span>
-              </span>
-            </div>
-            <button
-              type="button"
-              onClick={() => setViewExpenseModalVisible(false)}
-              className="reports-expense-action-btn"
-              title="Close"
-            >
-              <X size={16} />
-            </button>
-          </div>
-
-          <div className="reports-expense-modal-body" style={{ gap: '16px' }}>
-            {/* Big Amount Card */}
-            <div
-              style={{
-                background: '#FAF0E4',
-                border: '1px solid #EEDFCF',
-                borderRadius: '14px',
-                padding: '16px',
-                textAlign: 'center',
-              }}
-            >
-              <div style={{ fontSize: '0.75rem', fontWeight: 700, color: '#7B6252', textTransform: 'uppercase', letterSpacing: '0.5px' }}>
-                Expense Amount
-              </div>
-              <div style={{ fontSize: '1.8rem', fontWeight: 850, color: '#332218', marginTop: '4px' }}>
-                ₹{Number(selectedExpense.amount).toLocaleString('en-IN')}
-              </div>
-              <div style={{ fontSize: '0.92rem', fontWeight: 750, color: '#C18553', marginTop: '3px' }}>
-                {selectedExpense.name}
-              </div>
-            </div>
-
-            {/* Details List */}
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', fontSize: '0.86rem' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', paddingBottom: '8px', borderBottom: '1px solid #F6EDE2' }}>
-                <span style={{ color: '#7B6252', fontWeight: 600 }}>Date:</span>
-                <span style={{ fontWeight: 700, color: '#332218' }}>{selectedExpense.date}</span>
-              </div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', paddingBottom: '8px', borderBottom: '1px solid #F6EDE2' }}>
-                <span style={{ color: '#7B6252', fontWeight: 600 }}>Payment Method:</span>
-                <span style={{ fontWeight: 700, color: '#332218' }}>{selectedExpense.paymentMethod}</span>
-              </div>
-              {selectedExpense.paidTo && (
-                <div style={{ display: 'flex', justifyContent: 'space-between', paddingBottom: '8px', borderBottom: '1px solid #F6EDE2' }}>
-                  <span style={{ color: '#7B6252', fontWeight: 600 }}>Paid To:</span>
-                  <span style={{ fontWeight: 700, color: '#332218' }}>{selectedExpense.paidTo}</span>
-                </div>
-              )}
-              {(selectedExpense.description || selectedExpense.notes) && (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '4px', paddingBottom: '8px', borderBottom: '1px solid #F6EDE2' }}>
-                  <span style={{ color: '#7B6252', fontWeight: 600 }}>Description:</span>
-                  <span style={{ color: '#332218', lineHeight: '1.5' }}>{selectedExpense.description || selectedExpense.notes}</span>
-                </div>
-              )}
-            </div>
-          </div>
-
-          <div className="reports-expense-modal-footer">
-            {!isReadOnly && (
-              <>
-                <button
-                  type="button"
-                  onClick={() => handleOpenEditExpense(selectedExpense)}
-                  style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', padding: '8px 16px', borderRadius: '10px', border: 'none', background: '#C18553', color: '#FFFFFF', fontSize: '0.84rem', fontWeight: 700, cursor: 'pointer' }}
-                >
-                  <Edit2 size={13} />
-                  <span>Edit</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleDeleteExpense(selectedExpense)}
-                  style={{ display: 'inline-flex', alignItems: 'center', gap: '5px', padding: '8px 16px', borderRadius: '10px', border: '1px solid #F5C6CB', background: '#FDF0EE', color: '#C74646', fontSize: '0.84rem', fontWeight: 700, cursor: 'pointer' }}
-                >
-                  <Trash2 size={13} />
-                  <span>Delete</span>
-                </button>
-              </>
-            )}
-            <button
-              type="button"
-              onClick={() => setViewExpenseModalVisible(false)}
-              style={{ padding: '8px 18px', borderRadius: '10px', border: '1px solid #EEDFCF', background: '#FFFFFF', color: '#7B6252', fontSize: '0.84rem', fontWeight: 700, cursor: 'pointer' }}
-            >
-              Close
             </button>
           </div>
         </div>

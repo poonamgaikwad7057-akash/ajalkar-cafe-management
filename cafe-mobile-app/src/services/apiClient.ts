@@ -70,7 +70,7 @@ export const isTokenValid = (token: string | null | undefined): boolean => {
 
 const apiClient = axios.create({
   baseURL: API_BASE_URL,
-  timeout: 12000,
+  timeout: 4500,
   headers: {
     'Content-Type': 'application/json',
     Accept: 'application/json',
@@ -239,6 +239,23 @@ apiClient.interceptors.response.use(
     }
 
     if (message === 'Network Error' || error.code === 'ERR_NETWORK' || error.code === 'ECONNABORTED') {
+      // If a stale custom server IP was saved in AsyncStorage, clear cache and retry once against auto-detected default host
+      if (originalRequest && !originalRequest._defaultHostRetry) {
+        originalRequest._defaultHostRetry = true;
+        try {
+          const { getDefaultHost, setCachedServerUrl } = await import('../config/api');
+          const fallbackBase = `http://${getDefaultHost()}:8080/api`;
+          if (originalRequest.baseURL && originalRequest.baseURL !== fallbackBase) {
+            await AsyncStorage.removeItem(APP_STORAGE_KEYS.SERVER_IP);
+            setCachedServerUrl(fallbackBase);
+            lastAutoAuthFailAt = 0;
+            originalRequest.baseURL = fallbackBase;
+            return apiClient(originalRequest);
+          }
+        } catch {
+          // fall through to offline error
+        }
+      }
       message = 'Network connection unavailable. Operating in offline/cached mode.';
     }
     const enhancedError = new Error(message);

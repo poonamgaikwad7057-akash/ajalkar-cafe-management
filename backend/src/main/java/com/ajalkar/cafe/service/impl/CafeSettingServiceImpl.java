@@ -268,33 +268,71 @@ public class CafeSettingServiceImpl implements CafeSettingService {
     private CafeSetting createDefaultSettings(Long businessId) {
         boolean isDemo = businessId != null && businessId == 1L;
         String businessName = isDemo ? "AJALKAR Cafe & Bistro" : "My Cafe & Bistro";
-        if (!isDemo && businessId != null && businessRepository != null) {
+        String ownerName = isDemo ? "Admin" : "Admin / Owner";
+        String phone = isDemo ? "9876543210" : "";
+        String email = isDemo ? "cafe@ajalkar.com" : "";
+        String address = isDemo ? "Main High Street, Pune" : "";
+        String state = "Maharashtra";
+        String pin = isDemo ? "411001" : "";
+        String gstNumber = isDemo ? "27ABCDE1234F1Z5" : "";
+
+        if (businessId != null && businessRepository != null) {
             var bizOpt = businessRepository.findById(businessId);
-            if (bizOpt.isPresent() && bizOpt.get().getBusinessName() != null && !bizOpt.get().getBusinessName().isBlank()) {
-                businessName = bizOpt.get().getBusinessName();
+            if (bizOpt.isPresent()) {
+                CafeBusiness biz = bizOpt.get();
+                if (biz.getBusinessName() != null && !biz.getBusinessName().isBlank()) {
+                    businessName = biz.getBusinessName().trim();
+                }
+                if (biz.getOwnerName() != null && !biz.getOwnerName().isBlank()) {
+                    ownerName = biz.getOwnerName().trim();
+                }
+                if (biz.getMobile() != null && !biz.getMobile().isBlank()) {
+                    phone = biz.getMobile().trim();
+                }
+                if (biz.getEmail() != null && !biz.getEmail().isBlank()) {
+                    email = biz.getEmail().trim();
+                }
+                String addr = biz.getAddress() != null ? biz.getAddress().trim() : "";
+                String city = biz.getCity() != null ? biz.getCity().trim() : "";
+                if (!addr.isEmpty() && !city.isEmpty() && !addr.toLowerCase().contains(city.toLowerCase())) {
+                    address = addr + ", " + city;
+                } else if (!addr.isEmpty()) {
+                    address = addr;
+                } else if (!city.isEmpty()) {
+                    address = city;
+                }
+                if (biz.getState() != null && !biz.getState().isBlank()) {
+                    state = biz.getState().trim();
+                }
+                if (biz.getPinCode() != null && !biz.getPinCode().isBlank()) {
+                    pin = biz.getPinCode().trim();
+                }
+                if (biz.getGstin() != null && !biz.getGstin().isBlank()) {
+                    gstNumber = biz.getGstin().trim();
+                }
             }
         }
 
         CafeSetting setting = CafeSetting.builder()
                 .businessId(businessId)
                 .restaurantName(businessName)
-                .ownerName(isDemo ? "Admin" : "Admin / Owner")
-                .phone(isDemo ? "9876543210" : "")
-                .email(isDemo ? "cafe@ajalkar.com" : "")
-                .address(isDemo ? "Main High Street, Pune" : "")
-                .gstNumber(isDemo ? "27ABCDE1234F1Z5" : "")
-                .pin(isDemo ? "411001" : "")
+                .ownerName(ownerName)
+                .phone(phone)
+                .email(email)
+                .address(address)
+                .gstNumber(gstNumber)
+                .pin(pin)
                 .website(isDemo ? "www.ajalkar.com" : "")
                 .language("English")
                 .dateFormat("DD MMM YYYY")
                 .currency("INR (₹)")
                 .timezone("Asia/Kolkata")
                 .autoSave(true)
-                .gstEnabled(isDemo)
+                .gstEnabled(isDemo || !gstNumber.isEmpty())
                 .gstRate(new BigDecimal("5.00"))
                 .legalName(isDemo ? "AJALKAR HOSPITALITY PRIVATE LIMITED" : businessName)
                 .tradeName(businessName)
-                .state("Maharashtra")
+                .state(state)
                 .stateCode("27")
                 .registrationType("REGULAR")
                 .compositionRate(BigDecimal.ZERO)

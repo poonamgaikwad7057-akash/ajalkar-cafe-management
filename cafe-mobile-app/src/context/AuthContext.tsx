@@ -100,7 +100,7 @@ interface AuthContextType {
   selectedBranchName: string;
   switchBranch: (branchId: number | null) => Promise<void>;
   refreshBranches: () => Promise<CafeBranch[]>;
-  login: (u: string, p: string) => Promise<boolean>;
+  login: (u: string, p: string, totpCode?: string) => Promise<boolean | { requiresTwoFactor: true; maskedEmail?: string }>;
   setSession: (u: AuthUser, token: string) => Promise<void>;
   logout: () => Promise<void>;
   retryAuth: () => Promise<void>;
@@ -226,7 +226,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       }
 
       // Check if user has explicitly logged out
-      const hasLoggedOut = await AsyncStorage.getItem('ajalkar_logged_out');
       if (hasLoggedOut === 'true') {
         setUser(null);
         setToken(null);
@@ -260,18 +259,6 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         } catch {
           // Corrupt cached user JSON falls through to default admin bootstrap
         }
-      } catch {
-        // Backend not available during startup; fallback to local admin preview
-        const defaultAdmin: AuthUser = {
-          id: 1,
-          username: 'admin',
-          fullName: 'Admin User',
-          role: 'ADMIN',
-          businessId: 1,
-        };
-        setUser(defaultAdmin);
-        setCachedToken('dev_admin_offline_token');
-        setToken('dev_admin_offline_token');
       }
 
       // First launch without cached session: render default admin immediately and auto-login in background
@@ -348,11 +335,21 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
     };
   }, [user, isOwner]);
 
-  const login = async (username: string, password: string): Promise<boolean> => {
+  const login = async (
+    username: string,
+    password: string,
+    totpCode?: string
+  ): Promise<boolean | { requiresTwoFactor: true; maskedEmail?: string }> => {
     const lower = username.trim().toLowerCase();
 
     try {
-      const data = await authService.login(username.trim(), password);
+      const data = await authService.login(username.trim(), password, totpCode);
+      if (data?.requiresTwoFactor) {
+        return { requiresTwoFactor: true, maskedEmail: data.maskedEmail };
+      }
+      if (!data?.token || !data?.user) {
+        return false;
+      }
       setToken(data.token);
       setCachedToken(data.token);
       const resolvedRole = (data.user as any)?.userRole || (data.user as any)?.role || (data.user as any)?.roles?.[0] || 'ADMIN';
@@ -383,7 +380,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       return true;
     } catch (err: any) {
       const backendErrMsg = err?.response?.data?.message || err?.message || '';
-      if (/deactivated|inactive/i.test(backendErrMsg)) {
+      if (/deactivated|inactive|verification code|2-step|2fa/i.test(backendErrMsg)) {
         throw new Error(backendErrMsg);
       }
 

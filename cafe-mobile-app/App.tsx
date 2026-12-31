@@ -7,8 +7,10 @@ import { DrawerProvider } from './src/context/DrawerContext';
 import { navigationRef } from './src/navigation/navigationRef';
 import { RootNavigator } from './src/navigation/RootNavigator';
 import { CafeSidebarDrawer } from './src/components/CafeSidebarDrawer';
+import { CafeNotificationDrawer } from './src/components/CafeNotificationDrawer';
 import { CafeAlertModal } from './src/components/CafeAlertModal';
 import { CafeToastContainer } from './src/components/CafeToast';
+import { QrOrderNotificationOverlay } from './src/components/QrOrderNotificationOverlay';
 import { LoginScreen } from './src/screens/LoginScreen';
 import { GetStartedScreen } from './src/screens/GetStartedScreen';
 import { ActivityIndicator, View } from 'react-native';
@@ -34,6 +36,8 @@ const AppContent: React.FC = () => {
             <>
               <RootNavigator />
               <CafeSidebarDrawer />
+              <CafeNotificationDrawer />
+              <QrOrderNotificationOverlay />
             </>
           ) : authView === 'get-started' ? (
             <GetStartedScreen onNavigateToLogin={() => setAuthView('login')} />

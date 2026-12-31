@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { CafeSettingsConfig, CafeReceiptPreview } from '../../types';
-import { Coffee, Flame, Receipt } from 'lucide-react';
+import { Coffee, Flame, ReceiptIndianRupee } from 'lucide-react';
 
 interface ReceiptPreviewProps {
   form: CafeSettingsConfig;
@@ -95,7 +95,7 @@ export const ReceiptPreview: React.FC<ReceiptPreviewProps> = ({
               gap: '4px',
             }}
           >
-            <Receipt size={12} />
+            <ReceiptIndianRupee size={12} />
             <span>Bill Receipt</span>
           </button>
           <button

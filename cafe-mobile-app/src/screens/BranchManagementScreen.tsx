@@ -71,6 +71,7 @@ export const getBranchFieldErrors = (
   data: {
     branchName: string;
     phone?: string;
+    email?: string;
     managerName?: string;
     city?: string;
     state?: string;
@@ -106,6 +107,17 @@ export const getBranchFieldErrors = (
       } else if (!/^[6-9]\d{9}$/.test(cleanPhone)) {
         errors.phone = 'Must be a valid 10-digit mobile number starting with 6, 7, 8, or 9';
       }
+    }
+  }
+
+  const hasEmailInput = Boolean(data.email && data.email.trim().length > 0);
+  if (isSubmitted || touched.email || hasEmailInput) {
+    if (!data.email || !data.email.trim()) {
+      if (isSubmitted || touched.email) {
+        errors.email = 'Branch Email Address is required';
+      }
+    } else if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(data.email.trim())) {
+      errors.email = 'Please enter a valid email address (e.g. branch@cafe.com)';
     }
   }
 
@@ -229,6 +241,7 @@ export const BranchManagementView: React.FC<BranchManagementViewProps> = ({
     city: 'Pune',
     state: 'Maharashtra',
     phone: '',
+    email: '',
     managerName: '',
     adminUsername: '',
     adminPassword: '',
@@ -247,6 +260,7 @@ export const BranchManagementView: React.FC<BranchManagementViewProps> = ({
      city: 'Pune',
     state: 'Maharashtra',
      phone: '',
+     email: '',
      managerName: '',
      adminUsername: '',
      adminPassword: '',
@@ -349,6 +363,7 @@ export const BranchManagementView: React.FC<BranchManagementViewProps> = ({
       city: b.city || 'Pune',
       state: b.state || 'Maharashtra',
       phone: b.phone || '',
+      email: b.email || '',
       managerName: b.managerName || '',
       adminUsername: b.adminUsername || '',
       adminPassword: '',
@@ -1270,41 +1285,55 @@ export const BranchManagementView: React.FC<BranchManagementViewProps> = ({
                 />
               </View>
 
-              <View style={styles.formRow}>
-                <View style={[styles.formGroup, { flex: 1, marginRight: 8 }]}>
-                  <Text style={styles.formLabel}>Branch Code</Text>
-                  <TextInput
-                    style={styles.formInput}
-                    placeholder="e.g. CAFE-BNR-04"
-                    placeholderTextColor="#94A3B8"
-                    value={form.branchCode}
-                    onChangeText={(t) => setForm({ ...form, branchCode: t })}
-                  />
-                </View>
-                <View style={[styles.formGroup, { flex: 1 }]}>
-                  <Text style={styles.formLabel}>Contact Phone Number *</Text>
-                  <TextInput
-                    style={[
-                      styles.formInput,
-                      createFieldErrors.phone ? { borderColor: '#EF4444', backgroundColor: '#FEF2F2' } : null,
-                    ]}
-                    placeholder="e.g. 9876543210"
-                    keyboardType="phone-pad"
-                    maxLength={10}
-                    placeholderTextColor="#94A3B8"
-                    value={form.phone}
-                    onChangeText={(t) => setForm({ ...form, phone: t.replace(/\D/g, '').slice(0, 10) })}
-                    onBlur={() => setTouched((prev) => ({ ...prev, phone: true }))}
-                  />
-                  {createFieldErrors.phone ? (
-                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 4 }}>
-                      <Feather name="alert-circle" size={12} color="#DC2626" />
-                      <Text style={{ color: '#DC2626', fontSize: 11, fontWeight: '500' }}>
-                        {createFieldErrors.phone}
-                      </Text>
-                    </View>
-                  ) : null}
-                </View>
+              <View style={styles.formGroup}>
+                <Text style={styles.formLabel}>Contact Phone Number *</Text>
+                <TextInput
+                  style={[
+                    styles.formInput,
+                    createFieldErrors.phone ? { borderColor: '#EF4444', backgroundColor: '#FEF2F2' } : null,
+                  ]}
+                  placeholder="e.g. 9876543210"
+                  keyboardType="phone-pad"
+                  maxLength={10}
+                  placeholderTextColor="#94A3B8"
+                  value={form.phone}
+                  onChangeText={(t) => setForm({ ...form, phone: t.replace(/\D/g, '').slice(0, 10) })}
+                  onBlur={() => setTouched((prev) => ({ ...prev, phone: true }))}
+                />
+                {createFieldErrors.phone ? (
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 4 }}>
+                    <Feather name="alert-circle" size={12} color="#DC2626" />
+                    <Text style={{ color: '#DC2626', fontSize: 11, fontWeight: '500' }}>
+                      {createFieldErrors.phone}
+                    </Text>
+                  </View>
+                ) : null}
+              </View>
+
+              <View style={styles.formGroup}>
+                <Text style={styles.formLabel}>Branch Email *</Text>
+                <TextInput
+                  style={[
+                    styles.formInput,
+                    createFieldErrors.email ? { borderColor: '#EF4444', backgroundColor: '#FEF2F2' } : null,
+                  ]}
+                  placeholder="e.g. baner.branch@ajalkarcafe.com"
+                  keyboardType="email-address"
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                  placeholderTextColor="#94A3B8"
+                  value={form.email || ''}
+                  onChangeText={(t) => setForm({ ...form, email: t })}
+                  onBlur={() => setTouched((prev) => ({ ...prev, email: true }))}
+                />
+                {createFieldErrors.email ? (
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 4 }}>
+                    <Feather name="alert-circle" size={12} color="#DC2626" />
+                    <Text style={{ color: '#DC2626', fontSize: 11, fontWeight: '500' }}>
+                      {createFieldErrors.email}
+                    </Text>
+                  </View>
+                ) : null}
               </View>
 
               <View style={styles.formGroup}>
@@ -1530,6 +1559,32 @@ export const BranchManagementView: React.FC<BranchManagementViewProps> = ({
                       </View>
                     ) : null}
                   </View>
+                </View>
+
+                <View style={styles.formGroup}>
+                  <Text style={styles.formLabel}>Branch Email *</Text>
+                  <TextInput
+                    style={[
+                      styles.formInput,
+                      editFieldErrors.email ? { borderColor: '#EF4444', backgroundColor: '#FEF2F2' } : null,
+                    ]}
+                    placeholder="e.g. baner.branch@ajalkarcafe.com"
+                    keyboardType="email-address"
+                    autoCapitalize="none"
+                    autoCorrect={false}
+                    placeholderTextColor="#94A3B8"
+                    value={editForm.email || ''}
+                    onChangeText={(t) => setEditForm({ ...editForm, email: t })}
+                    onBlur={() => setEditTouched((prev) => ({ ...prev, email: true }))}
+                  />
+                  {editFieldErrors.email ? (
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 4 }}>
+                      <Feather name="alert-circle" size={12} color="#DC2626" />
+                      <Text style={{ color: '#DC2626', fontSize: 11, fontWeight: '500' }}>
+                        {editFieldErrors.email}
+                      </Text>
+                    </View>
+                  ) : null}
                 </View>
 
                 <View style={styles.formGroup}>

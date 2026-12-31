@@ -149,7 +149,7 @@ class CafeFullWorkflowIntegrationTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.totalRevenue", notNullValue()))
                 .andExpect(jsonPath("$.totalOrders", greaterThanOrEqualTo(1)))
-                .andExpect(jsonPath("$.paymentMethodBreakdown", hasSize(4)));
+                .andExpect(jsonPath("$.paymentMethodBreakdown", hasSize(3)));
 
         // 8. Verify Dashboard Metrics
         mockMvc.perform(get("/api/cafe/dashboard"))

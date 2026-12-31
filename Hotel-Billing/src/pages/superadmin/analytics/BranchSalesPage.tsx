@@ -3,6 +3,7 @@ import { RefreshCw, IndianRupee, Info } from 'lucide-react';
 import { ResponsiveContainer, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip } from 'recharts';
 import { superAdminApi } from '../../../services/superAdminApi';
 import { useSuperAdminLiveSync } from '../../../services/superAdminSync';
+import { useToast } from '../../../context/ToastContext';
 import { SaStatusBadge, saCardStyle, saInputStyle, saPrimaryBtn } from '../components/SuperAdminUI';
 
 const fmtMoney = (v: any) =>
@@ -27,6 +28,7 @@ const isInRange = (isoStr: string | null | undefined, startDate: string, endDate
 };
 
 export const BranchSalesPage: React.FC = () => {
+  const { showToast } = useToast();
   const [businesses, setBusinesses] = useState<any[]>([]);
   const [branches, setBranches] = useState<any[]>([]);
   const [payments, setPayments] = useState<any[]>([]);
@@ -39,11 +41,9 @@ export const BranchSalesPage: React.FC = () => {
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState('');
 
   const fetchPlatformProfit = useCallback(async (silent = false) => {
     if (!silent) setLoading(true);
-    setError('');
     try {
       const paParams: any = {};
       if (startDate) paParams.startDate = startDate;
@@ -63,11 +63,11 @@ export const BranchSalesPage: React.FC = () => {
       setPlans(planRes.data?.data || []);
       setProfitAnalysis(paRes.data?.data || null);
     } catch (err: any) {
-      if (!silent) setError(err?.message || 'Failed to load branch-wise platform profit');
+      if (!silent) showToast('error', err?.message || 'Failed to load branch-wise platform profit');
     } finally {
       if (!silent) setLoading(false);
     }
-  }, [startDate, endDate]);
+  }, [startDate, endDate, showToast]);
 
   useEffect(() => {
     void fetchPlatformProfit();
@@ -116,9 +116,10 @@ export const BranchSalesPage: React.FC = () => {
         return s + taxable;
       }, 0);
       const branchProfit = Math.max(0, netExGst - refunds);
-      const planValue = br.subscriptionPlanName
-        ? (planPriceByName.get(String(br.subscriptionPlanName).toLowerCase()) || 0)
-        : 0;
+      const planValue =
+        paidCount > 0 && br.subscriptionPlanName
+          ? (planPriceByName.get(String(br.subscriptionPlanName).toLowerCase()) || 0)
+          : 0;
 
       return {
         ...br,
@@ -163,7 +164,7 @@ export const BranchSalesPage: React.FC = () => {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
       <div>
-        <h1 style={{ margin: 0, fontSize: '24px', fontWeight: 700, color: '#0F172A', display: 'flex', alignItems: 'center', gap: '10px' }}>
+        <h1 style={{ margin: 0, fontSize: '24px', fontWeight: 700, color: '#0F274D', display: 'flex', alignItems: 'center', gap: '10px' }}>
           <IndianRupee size={24} color="#059669" /> Branch-Wise Platform Profit
         </h1>
         <p style={{ margin: '4px 0 0', fontSize: '14px', color: '#475569' }}>
@@ -188,9 +189,7 @@ export const BranchSalesPage: React.FC = () => {
         </span>
       </div>
 
-      {error && <div style={{ padding: '12px 16px', borderRadius: '8px', background: '#FEF2F2', color: '#B91C1C', fontSize: '14px' }}>{error}</div>}
-
-      <div style={{ ...saCardStyle, padding: '14px 16px', display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 160px), 1fr))', gap: '10px' }}>
+      <div className="sa-grid-6" style={{ ...saCardStyle, padding: '14px 16px' }}>
         <select style={saInputStyle} value={businessId} onChange={(e) => setBusinessId(e.target.value)}>
           <option value="">All Businesses</option>
           {businesses.map((b) => (
@@ -211,30 +210,30 @@ export const BranchSalesPage: React.FC = () => {
         </button>
       </div>
 
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 185px), 1fr))', gap: '12px' }}>
-        <SummaryTile label="Gross Collected (Incl. GST)" value={fmtMoney(totals.grossCollected)} color="#0F172A" />
-        <SummaryTile label="Our Revenue (Ex-GST)" value={fmtMoney(totals.netRevenueExGst)} color="#4F46E5" />
+      <div className="sa-grid-6">
+        <SummaryTile label="Gross Collected (Incl. GST)" value={fmtMoney(totals.grossCollected)} color="#0F274D" />
+        <SummaryTile label="Our Revenue (Ex-GST)" value={fmtMoney(totals.netRevenueExGst)} color="#14376E" />
         <SummaryTile label="Platform GST" value={fmtMoney(totals.gstAmount)} color="#475569" />
         <SummaryTile label="Refunds Deducted" value={fmtMoney(totals.refunds)} color="#D97706" />
         <SummaryTile label="Platform Expenses" value={fmtMoney(totals.expenses)} color="#DC2626" />
         <SummaryTile label="Our Net Platform Profit" value={fmtMoney(totals.netPlatformProfit)} color={totals.netPlatformProfit >= 0 ? '#059669' : '#DC2626'} />
       </div>
 
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 360px), 1fr))', gap: '16px' }}>
-        <div style={{ ...saCardStyle, padding: '16px' }}>
-          <h3 style={{ margin: '0 0 12px', fontSize: '16px', fontWeight: 700, color: '#0F172A' }}>Our Profit by Business (Ex-GST)</h3>
+      <div className="sa-grid-2">
+        <div style={{ ...saCardStyle, padding: '16px', minWidth: 0, overflow: 'hidden' }}>
+          <h3 style={{ margin: '0 0 12px', fontSize: '16px', fontWeight: 700, color: '#0F274D' }}>Our Profit by Business (Ex-GST)</h3>
           <ResponsiveContainer width="100%" height={240}>
             <BarChart data={businessProfitChart}>
               <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" />
               <XAxis dataKey="businessName" tick={{ fontSize: 12 }} />
               <YAxis tick={{ fontSize: 12 }} />
               <Tooltip formatter={(v: any) => fmtMoney(v)} />
-              <Bar dataKey="profit" name="Platform Profit" fill="#4F46E5" radius={[6, 6, 0, 0]} />
+              <Bar dataKey="profit" name="Platform Profit" fill="#14376E" radius={[6, 6, 0, 0]} />
             </BarChart>
           </ResponsiveContainer>
         </div>
-        <div style={{ ...saCardStyle, padding: '16px' }}>
-          <h3 style={{ margin: '0 0 12px', fontSize: '16px', fontWeight: 700, color: '#0F172A' }}>City-Wise Platform Profit (Ex-GST)</h3>
+        <div style={{ ...saCardStyle, padding: '16px', minWidth: 0, overflow: 'hidden' }}>
+          <h3 style={{ margin: '0 0 12px', fontSize: '16px', fontWeight: 700, color: '#0F274D' }}>City-Wise Platform Profit (Ex-GST)</h3>
           <ResponsiveContainer width="100%" height={240}>
             <BarChart data={cityProfitChart}>
               <CartesianGrid strokeDasharray="3 3" stroke="#E2E8F0" />
@@ -272,7 +271,7 @@ export const BranchSalesPage: React.FC = () => {
                 branchRows.map((r: any) => (
                   <tr key={r.id} style={{ borderBottom: '1px solid #F1F5F9' }}>
                     <td style={{ padding: '12px 14px' }}>
-                      <div style={{ fontWeight: 600, color: '#0F172A' }}>{r.branchName}</div>
+                      <div style={{ fontWeight: 600, color: '#0F274D' }}>{r.branchName}</div>
                       <div style={{ fontSize: '13px', color: '#475569', marginTop: '2px' }}>{r.businessName} ({r.branchCode})</div>
                     </td>
                     <td style={{ padding: '12px 14px' }}>{r.city || '—'}</td>
@@ -299,7 +298,7 @@ export const BranchSalesPage: React.FC = () => {
   );
 };
 
-const SummaryTile: React.FC<{ label: string; value: React.ReactNode; color?: string }> = ({ label, value, color = '#0F172A' }) => (
+const SummaryTile: React.FC<{ label: string; value: React.ReactNode; color?: string }> = ({ label, value, color = '#0F274D' }) => (
   <div style={{ ...saCardStyle, padding: '16px 18px' }}>
     <div style={{ fontSize: '13px', fontWeight: 600, color: '#475569' }}>{label}</div>
     <div style={{ fontSize: '22px', fontWeight: 800, color, marginTop: '4px' }}>{value}</div>

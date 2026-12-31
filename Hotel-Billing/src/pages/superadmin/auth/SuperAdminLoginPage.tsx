@@ -1,7 +1,8 @@
 import React, { useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { ShieldCheck, Lock, Mail, KeyRound, Eye, EyeOff, ArrowRight, AlertCircle } from 'lucide-react';
+import { ShieldCheck, Lock, Mail, KeyRound, Eye, EyeOff, ArrowRight } from 'lucide-react';
 import { useSuperAdminAuth } from '../../../context/SuperAdminAuthContext';
+import { useToast } from '../../../context/ToastContext';
 import { superAdminApi } from '../../../services/superAdminApi';
 import '../superadmin.css';
 
@@ -9,13 +10,15 @@ export const SuperAdminLoginPage: React.FC = () => {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const { login, isLoading } = useSuperAdminAuth();
+  const { showToast } = useToast();
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [totpCode, setTotpCode] = useState('');
   const [requires2fa, setRequires2fa] = useState(false);
+  const [masked2faEmail, setMasked2faEmail] = useState('');
+  const [resending2fa, setResending2fa] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
-  const [error, setError] = useState<string | null>(null);
 
   // Forgot password modal state
   const [forgotOpen, setForgotOpen] = useState(false);
@@ -23,39 +26,39 @@ export const SuperAdminLoginPage: React.FC = () => {
   const [fpEmail, setFpEmail] = useState('');
   const [fpOtp, setFpOtp] = useState('');
   const [fpNewPwd, setFpNewPwd] = useState('');
-  const [fpStatus, setFpStatus] = useState<string | null>(null);
   const [fpBusy, setFpBusy] = useState(false);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setError(null);
     if (!email.trim() || !password) {
-      setError('Email/username and password are required.');
+      showToast('error', 'Email/username and password are required.');
       return;
     }
     try {
       const res = await login(email.trim(), password, requires2fa ? totpCode.trim() : undefined);
       if (res.requiresTwoFactor) {
         setRequires2fa(true);
+        setMasked2faEmail(res.maskedEmail || 'your registered email');
+        showToast('info', `Verification code sent to ${res.maskedEmail || 'your registered email'}.`);
         return;
       }
+      showToast('success', 'Signed in to Platform Super Admin!');
       const redirect = searchParams.get('redirect');
       navigate(redirect && redirect.startsWith('/superadmin') ? redirect : '/superadmin/dashboard', { replace: true });
     } catch (err: any) {
-      setError(err?.message || 'Authentication failed');
+      showToast('error', err?.message || 'Authentication failed');
     }
   };
 
   const handleSendOtp = async (e: React.FormEvent) => {
     e.preventDefault();
     setFpBusy(true);
-    setFpStatus(null);
     try {
       await superAdminApi.post('/superadmin/auth/forgot-password/send-otp', { email: fpEmail.trim() });
       setFpStep(2);
-      setFpStatus('OTP dispatched to your registered email.');
+      showToast('success', 'OTP dispatched to your registered email.');
     } catch (err: any) {
-      setFpStatus(err?.message || 'Could not send OTP.');
+      showToast('error', err?.message || 'Could not send OTP.');
     } finally {
       setFpBusy(false);
     }
@@ -64,23 +67,21 @@ export const SuperAdminLoginPage: React.FC = () => {
   const handleResetPassword = async (e: React.FormEvent) => {
     e.preventDefault();
     setFpBusy(true);
-    setFpStatus(null);
     try {
       await superAdminApi.post('/superadmin/auth/forgot-password/reset', {
         email: fpEmail.trim(),
         otp: fpOtp.trim(),
         newPassword: fpNewPwd,
       });
-      setFpStatus('Password updated. You can now sign in.');
+      showToast('success', 'Password updated. You can now sign in.');
       setTimeout(() => {
         setForgotOpen(false);
         setFpStep(1);
         setFpOtp('');
         setFpNewPwd('');
-        setFpStatus(null);
       }, 1500);
     } catch (err: any) {
-      setFpStatus(err?.message || 'Password reset failed.');
+      showToast('error', err?.message || 'Password reset failed.');
     } finally {
       setFpBusy(false);
     }
@@ -92,7 +93,7 @@ export const SuperAdminLoginPage: React.FC = () => {
       display: 'flex',
       alignItems: 'center',
       justifyContent: 'center',
-      background: 'linear-gradient(135deg, #0F172A 0%, #1E293B 55%, #0F172A 100%)',
+      background: 'linear-gradient(135deg, #0F274D 0%, #1E293B 55%, #0F274D 100%)',
       padding: '24px',
     }}>
       <div style={{
@@ -108,7 +109,7 @@ export const SuperAdminLoginPage: React.FC = () => {
             width: '48px',
             height: '48px',
             borderRadius: '12px',
-            background: 'linear-gradient(135deg, #4F46E5, #2563EB)',
+            background: 'linear-gradient(135deg, #14376E, #1C488D)',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
@@ -117,7 +118,7 @@ export const SuperAdminLoginPage: React.FC = () => {
             <ShieldCheck size={25} />
           </div>
           <div>
-            <h1 style={{ margin: 0, fontSize: '22px', fontWeight: 700, color: '#0F172A' }}>
+            <h1 style={{ margin: 0, fontSize: '22px', fontWeight: 700, color: '#0F274D' }}>
               Platform Super Admin
             </h1>
             <p style={{ margin: '2px 0 0', fontSize: '14px', color: '#475569' }}>
@@ -125,24 +126,6 @@ export const SuperAdminLoginPage: React.FC = () => {
             </p>
           </div>
         </div>
-
-        {error && (
-          <div style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: '8px',
-            padding: '11px 13px',
-            borderRadius: '10px',
-            background: '#FEF2F2',
-            border: '1px solid #FECACA',
-            color: '#B91C1C',
-            fontSize: '14px',
-            marginBottom: '16px',
-          }}>
-            <AlertCircle size={17} />
-            <span>{error}</span>
-          </div>
-        )}
 
         <form onSubmit={handleSubmit}>
           <div style={{ marginBottom: '16px' }}>
@@ -212,12 +195,42 @@ export const SuperAdminLoginPage: React.FC = () => {
           </div>
 
           {requires2fa && (
-            <div style={{ marginBottom: '16px' }}>
-              <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: '#334155', marginBottom: '6px' }}>
-                2FA Authenticator Code (6 digits)
-              </label>
+            <div style={{
+              marginBottom: '16px',
+              padding: '14px',
+              borderRadius: '12px',
+              background: '#EFF6FF',
+              border: '1px solid #BFDBFE',
+            }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '6px' }}>
+                <label style={{ fontSize: '13px', fontWeight: 700, color: '#0F274D' }}>
+                  Email Verification Code (6 digits)
+                </label>
+                <button
+                  type="button"
+                  disabled={resending2fa}
+                  onClick={async () => {
+                    setResending2fa(true);
+                    try {
+                      const res = await login(email.trim(), password, undefined);
+                      if (res.maskedEmail) setMasked2faEmail(res.maskedEmail);
+                      showToast('success', `New verification code sent to ${res.maskedEmail || masked2faEmail}.`);
+                    } catch (err: any) {
+                      showToast('error', err?.message || 'Could not resend OTP.');
+                    } finally {
+                      setResending2fa(false);
+                    }
+                  }}
+                  style={{ background: 'none', border: 'none', color: '#14376E', fontSize: '12px', fontWeight: 700, cursor: 'pointer', textDecoration: 'underline' }}
+                >
+                  {resending2fa ? 'Sending...' : 'Resend Code'}
+                </button>
+              </div>
+              <div style={{ fontSize: '12px', color: '#334155', marginBottom: '8px' }}>
+                Mandatory 2-Step Verification active. Enter the OTP sent to <strong>{masked2faEmail || 'your email'}</strong>.
+              </div>
               <div style={{ position: 'relative' }}>
-                <KeyRound size={16} style={{ position: 'absolute', left: '12px', top: '50%', transform: 'translateY(-50%)', color: '#94A3B8' }} />
+                <KeyRound size={16} style={{ position: 'absolute', left: '12px', top: '50%', transform: 'translateY(-50%)', color: '#64748B' }} />
                 <input
                   type="text"
                   maxLength={6}
@@ -229,10 +242,11 @@ export const SuperAdminLoginPage: React.FC = () => {
                     width: '100%',
                     padding: '10px 12px 10px 38px',
                     borderRadius: '10px',
-                    border: '1px solid #4F46E5',
+                    border: '1px solid #14376E',
                     fontSize: '15px',
                     letterSpacing: '0.2em',
                     boxSizing: 'border-box',
+                    background: '#FFFFFF',
                   }}
                 />
               </div>
@@ -249,7 +263,7 @@ export const SuperAdminLoginPage: React.FC = () => {
               style={{
                 background: 'none',
                 border: 'none',
-                color: '#4F46E5',
+                color: '#14376E',
                 fontSize: '13px',
                 fontWeight: 600,
                 cursor: 'pointer',
@@ -267,7 +281,7 @@ export const SuperAdminLoginPage: React.FC = () => {
               padding: '12px',
               borderRadius: '10px',
               border: 'none',
-              background: 'linear-gradient(135deg, #4F46E5, #2563EB)',
+              background: 'linear-gradient(135deg, #14376E, #1C488D)',
               color: '#FFFFFF',
               fontSize: '14px',
               fontWeight: 600,
@@ -302,15 +316,10 @@ export const SuperAdminLoginPage: React.FC = () => {
             borderRadius: '14px',
             padding: '24px',
           }}>
-            <h3 style={{ margin: '0 0 8px', fontSize: '17px', color: '#0F172A' }}>Reset Platform Password</h3>
+            <h3 style={{ margin: '0 0 8px', fontSize: '17px', color: '#0F274D' }}>Reset Platform Password</h3>
             <p style={{ margin: '0 0 16px', fontSize: '13px', color: '#475569' }}>
               {fpStep === 1 ? 'Enter your registered platform email to receive an OTP.' : 'Enter the OTP and choose a new password.'}
             </p>
-            {fpStatus && (
-              <div style={{ padding: '8px 12px', background: '#EEF2FF', color: '#3730A3', borderRadius: '8px', fontSize: '13px', marginBottom: '12px' }}>
-                {fpStatus}
-              </div>
-            )}
             {fpStep === 1 ? (
               <form onSubmit={handleSendOtp}>
                 <input
@@ -323,7 +332,7 @@ export const SuperAdminLoginPage: React.FC = () => {
                 />
                 <div style={{ display: 'flex', gap: '8px', justifyContent: 'flex-end' }}>
                   <button type="button" onClick={() => setForgotOpen(false)} style={{ padding: '8px 14px', borderRadius: '8px', border: '1px solid #CBD5E1', background: '#fff', cursor: 'pointer' }}>Cancel</button>
-                  <button type="submit" disabled={fpBusy} style={{ padding: '8px 16px', borderRadius: '8px', border: 'none', background: '#4F46E5', color: '#fff', cursor: 'pointer' }}>
+                  <button type="submit" disabled={fpBusy} style={{ padding: '8px 16px', borderRadius: '8px', border: 'none', background: '#14376E', color: '#fff', cursor: 'pointer' }}>
                     {fpBusy ? 'Sending...' : 'Send OTP'}
                   </button>
                 </div>
@@ -349,7 +358,7 @@ export const SuperAdminLoginPage: React.FC = () => {
                 />
                 <div style={{ display: 'flex', gap: '8px', justifyContent: 'flex-end' }}>
                   <button type="button" onClick={() => setForgotOpen(false)} style={{ padding: '8px 14px', borderRadius: '8px', border: '1px solid #CBD5E1', background: '#fff', cursor: 'pointer' }}>Cancel</button>
-                  <button type="submit" disabled={fpBusy} style={{ padding: '8px 16px', borderRadius: '8px', border: 'none', background: '#4F46E5', color: '#fff', cursor: 'pointer' }}>
+                  <button type="submit" disabled={fpBusy} style={{ padding: '8px 16px', borderRadius: '8px', border: 'none', background: '#14376E', color: '#fff', cursor: 'pointer' }}>
                     {fpBusy ? 'Resetting...' : 'Reset Password'}
                   </button>
                 </div>

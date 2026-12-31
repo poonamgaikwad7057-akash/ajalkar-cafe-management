@@ -2,6 +2,7 @@ package com.ajalkar.cafe.platform.controller;
 
 import com.ajalkar.cafe.dto.ApiResponse;
 import com.ajalkar.cafe.platform.dto.PlatformSubscriptionDto;
+import com.ajalkar.cafe.platform.service.PlatformPaymentService;
 import com.ajalkar.cafe.platform.service.PlatformSubscriptionService;
 import com.ajalkar.cafe.security.SecurityUtils;
 import io.swagger.v3.oas.annotations.Operation;
@@ -20,6 +21,7 @@ import java.util.List;
 public class PlatformSubscriptionController {
 
     private final PlatformSubscriptionService subscriptionService;
+    private final PlatformPaymentService paymentService;
 
     @GetMapping("/api/superadmin/plans")
     public ResponseEntity<ApiResponse<List<PlatformSubscriptionDto.PlanDto>>> listPlans(
@@ -49,6 +51,22 @@ public class PlatformSubscriptionController {
     ) {
         SecurityUtils.requirePlatformRoles("SUPER_ADMIN", "PLATFORM_ADMIN");
         return ResponseEntity.ok(ApiResponse.ok("Plan updated", subscriptionService.updatePlan(id, request)));
+    }
+
+    @PatchMapping("/api/superadmin/plans/{id}/status")
+    public ResponseEntity<ApiResponse<PlatformSubscriptionDto.PlanDto>> togglePlanStatus(
+            @PathVariable Long id,
+            @RequestParam boolean active
+    ) {
+        SecurityUtils.requirePlatformRoles("SUPER_ADMIN", "PLATFORM_ADMIN");
+        return ResponseEntity.ok(ApiResponse.ok("Plan status updated", subscriptionService.togglePlanStatus(id, active)));
+    }
+
+    @DeleteMapping("/api/superadmin/plans/{id}")
+    public ResponseEntity<ApiResponse<Void>> deletePlan(@PathVariable Long id) {
+        SecurityUtils.requirePlatformRoles("SUPER_ADMIN", "PLATFORM_ADMIN");
+        subscriptionService.deletePlan(id);
+        return ResponseEntity.ok(ApiResponse.ok("Plan deleted", null));
     }
 
     @GetMapping("/api/superadmin/subscriptions")
@@ -132,8 +150,9 @@ public class PlatformSubscriptionController {
             @RequestBody(required = false) PlatformSubscriptionDto.ActionRequest request
     ) {
         SecurityUtils.requirePlatformRoles("SUPER_ADMIN", "PLATFORM_ADMIN");
-        return ResponseEntity.ok(ApiResponse.ok("Subscription cancelled",
-                subscriptionService.transitionStatus(id, "CANCELLED", request != null ? request.getNotes() : "Cancelled by admin")));
+        String notes = request != null ? request.getNotes() : "Cancelled and refunded by admin";
+        return ResponseEntity.ok(ApiResponse.ok("Subscription cancelled and paid amount refunded",
+                paymentService.cancelSubscriptionWithRefund(id, notes)));
     }
 
     @GetMapping("/api/superadmin/trials")

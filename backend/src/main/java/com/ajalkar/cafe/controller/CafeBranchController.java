@@ -33,6 +33,12 @@ public class CafeBranchController {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.ajalkar.cafe.platform.service.PlatformProvisioningService platformProvisioningService;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.ajalkar.cafe.platform.repository.LoginSessionRepository loginSessionRepository;
+
+    @jakarta.persistence.PersistenceContext
+    private jakarta.persistence.EntityManager entityManager;
+
     @GetMapping
     @Operation(summary = "List branches accessible to the current user within their business")
     public ResponseEntity<ApiResponse<List<CafeBranchDto.Response>>> listBranches(
@@ -75,6 +81,7 @@ public class CafeBranchController {
             if (request.getCity() != null) existingBranch.setCity(request.getCity().trim());
             if (request.getState() != null) existingBranch.setState(request.getState().trim());
             if (request.getPhone() != null) existingBranch.setPhone(request.getPhone().trim());
+            if (request.getEmail() != null) existingBranch.setEmail(request.getEmail().trim());
             if (request.getManagerName() != null) existingBranch.setManagerName(request.getManagerName().trim());
             if (request.getAdminUsername() != null && !request.getAdminUsername().trim().isEmpty()) {
                 existingBranch.setAdminUsername(request.getAdminUsername().trim());
@@ -117,10 +124,37 @@ public class CafeBranchController {
             }
         }
 
-        // 3. Create Branch
-        String code = request.getBranchCode() != null && !request.getBranchCode().trim().isEmpty()
-                ? request.getBranchCode().trim().toUpperCase()
-                : "BR-" + String.format("%02d", currentCount + 1);
+        // 3. Create Branch with collision-safe auto-generated branchCode
+        List<CafeBranch> existingBranches = branchRepository.findByBusinessId(effBusinessId);
+        java.util.Set<String> existingCodes = existingBranches.stream()
+                .map(CafeBranch::getBranchCode)
+                .filter(java.util.Objects::nonNull)
+                .map(String::toUpperCase)
+                .collect(java.util.stream.Collectors.toSet());
+        String code;
+        if (request.getBranchCode() != null && !request.getBranchCode().trim().isEmpty()) {
+            String requested = request.getBranchCode().trim().toUpperCase();
+            if (!existingCodes.contains(requested)) {
+                code = requested;
+            } else {
+                int seq = existingBranches.size() + 1;
+                while (existingCodes.contains("BR-" + String.format("%02d", seq))) {
+                    seq++;
+                }
+                code = "BR-" + String.format("%02d", seq);
+            }
+        } else {
+            int seq = existingBranches.size() + 1;
+            while (existingCodes.contains("BR-" + String.format("%02d", seq))) {
+                seq++;
+            }
+            code = "BR-" + String.format("%02d", seq);
+        }
+
+        String rawPwd = (request.getAdminPassword() != null && !request.getAdminPassword().trim().isEmpty())
+                ? request.getAdminPassword().trim()
+                : "Branch@123";
+        boolean hasAdminUsername = request.getAdminUsername() != null && !request.getAdminUsername().trim().isEmpty();
 
         CafeBranch branch = CafeBranch.builder()
                 .businessId(effBusinessId)
@@ -130,17 +164,17 @@ public class CafeBranchController {
                 .city(request.getCity() != null ? request.getCity().trim() : "Pune")
                 .state(request.getState() != null ? request.getState().trim() : "Maharashtra")
                 .phone(request.getPhone() != null ? request.getPhone().trim() : "")
+                .email(request.getEmail() != null ? request.getEmail().trim() : null)
                 .managerName(request.getManagerName() != null ? request.getManagerName().trim() : "Branch Manager")
-                .adminUsername(request.getAdminUsername() != null ? request.getAdminUsername().trim() : null)
-                .adminPassword(null)
+                .adminUsername(hasAdminUsername ? request.getAdminUsername().trim() : null)
+                .adminPassword(hasAdminUsername ? rawPwd : null)
                 .status("ACTIVE")
                 .build();
         CafeBranch savedBranch = branchRepository.save(branch);
 
         // 4. Provision Branch Admin account atomically
         CafeUser createdBranchAdmin = null;
-        if (request.getAdminUsername() != null && !request.getAdminUsername().trim().isEmpty()) {
-            String rawPwd = request.getAdminPassword() != null ? request.getAdminPassword() : "Branch@123";
+        if (hasAdminUsername) {
             CafeUser branchAdmin = CafeUser.builder()
                     .businessId(effBusinessId)
                     .branchId(savedBranch.getId())
@@ -150,6 +184,7 @@ public class CafeBranchController {
                     .role("BRANCH_ADMIN")
                     .active(true)
                     .phone(request.getPhone() != null ? request.getPhone().trim() : null)
+                    .email(request.getEmail() != null && !request.getEmail().trim().isEmpty() ? request.getEmail().trim() : null)
                     .build();
             createdBranchAdmin = userRepository.save(branchAdmin);
         }
@@ -194,19 +229,39 @@ public class CafeBranchController {
             return ResponseEntity.notFound().build();
         }
 
-        branch.setStatus("INACTIVE".equalsIgnoreCase(status) ? "INACTIVE" : "ACTIVE");
+        String normalizedStatus = status != null ? status.trim().toUpperCase() : "ACTIVE";
+        String nextStatus = ("INACTIVE".equals(normalizedStatus) || "SUSPENDED".equals(normalizedStatus))
+                ? normalizedStatus
+                : "ACTIVE";
+        branch.setStatus(nextStatus);
+        branch.setSuspendedAt("SUSPENDED".equals(nextStatus) ? java.time.LocalDateTime.now(java.time.ZoneOffset.UTC) : null);
         CafeBranch updated = branchRepository.save(branch);
         boolean isActive = "ACTIVE".equalsIgnoreCase(branch.getStatus());
+        com.ajalkar.cafe.entity.CafeBusiness biz = businessRepository.findById(effBusinessId).orElse(null);
+        boolean isMultiBiz = biz != null && "MULTIPLE".equalsIgnoreCase(biz.getBusinessType());
+        java.time.LocalDateTime nowUtc = java.time.LocalDateTime.now(java.time.ZoneOffset.UTC);
+
         List<CafeUser> branchUsers = userRepository.findByBusinessId(effBusinessId).stream()
-                .filter(u -> branch.getId().equals(u.getBranchId()))
+                .filter(u -> branch.getId().equals(u.getBranchId()) || (!isMultiBiz && u.getBranchId() == null))
                 .filter(u -> {
                     String r = u.getRole() != null ? u.getRole().toUpperCase().trim() : "";
-                    return !("ADMIN".equals(r) || "OWNER".equals(r) || "ADMIN_OWNER".equals(r) || "SUPER_ADMIN".equals(r));
+                    boolean isCentralMultiOwner = isMultiBiz
+                            && !"BRANCH".equalsIgnoreCase(u.getUserScope())
+                            && ("ADMIN".equals(r) || "OWNER".equals(r) || "ADMIN_OWNER".equals(r)
+                            || "BUSINESS_OWNER".equals(r) || "SUPER_ADMIN".equals(r));
+                    return !isCentralMultiOwner;
                 })
                 .toList();
         for (CafeUser u : branchUsers) {
             u.setActive(isActive);
             userRepository.save(u);
+            if (!isActive && loginSessionRepository != null) {
+                loginSessionRepository.findByUserIdAndLoginStatus(u.getId(), "SUCCESS").forEach(s -> {
+                    s.setLoginStatus("REVOKED");
+                    s.setRevokedAtUtc(nowUtc);
+                    loginSessionRepository.save(s);
+                });
+            }
         }
 
         CafeBranchDto.Response resp = mapToResponse(updated);
@@ -264,11 +319,14 @@ public class CafeBranchController {
         if (request.getCity() != null) branch.setCity(request.getCity().trim());
         if (request.getState() != null) branch.setState(request.getState().trim());
         if (request.getPhone() != null) branch.setPhone(request.getPhone().trim());
+        if (request.getEmail() != null) branch.setEmail(request.getEmail().trim());
         if (request.getManagerName() != null) branch.setManagerName(request.getManagerName().trim());
         if (request.getAdminUsername() != null && !request.getAdminUsername().trim().isEmpty()) {
             branch.setAdminUsername(request.getAdminUsername().trim());
         }
-        branch.setAdminPassword(null);
+        if (request.getAdminPassword() != null && !request.getAdminPassword().trim().isEmpty()) {
+            branch.setAdminPassword(request.getAdminPassword().trim());
+        }
 
         CafeBranch savedBranch = branchRepository.save(branch);
 
@@ -287,6 +345,9 @@ public class CafeBranchController {
                 }
                 if (request.getManagerName() != null) {
                     branchAdmin.setFullName(request.getManagerName().trim());
+                }
+                if (request.getEmail() != null && !request.getEmail().trim().isEmpty()) {
+                    branchAdmin.setEmail(request.getEmail().trim());
                 }
                 userRepository.save(branchAdmin);
             } else {
@@ -357,7 +418,13 @@ public class CafeBranchController {
         List<CafeUser> users = userRepository.findByBusinessId(effBusinessId);
         for (CafeUser u : users) {
             if (id.equals(u.getBranchId())) {
-                if ("BRANCH_ADMIN".equalsIgnoreCase(u.getRole())) {
+                String r = u.getRole() != null ? u.getRole().toUpperCase().trim() : "";
+                boolean isOwnerOrAdmin = "ADMIN".equals(r) || "OWNER".equals(r) || "ADMIN_OWNER".equals(r) || "SUPER_ADMIN".equals(r);
+                if (!isOwnerOrAdmin) {
+                    executeIfTableExists("dbo.user_module_permissions", "DELETE FROM dbo.user_module_permissions WHERE user_id = :uid", "uid", u.getId());
+                    executeIfTableExists("dbo.user_roles", "DELETE FROM dbo.user_roles WHERE user_id = :uid", "uid", u.getId());
+                    executeIfTableExists("dbo.login_sessions", "DELETE FROM dbo.login_sessions WHERE user_id = :uid", "uid", u.getId());
+                    executeIfTableExists("dbo.branch_users", "DELETE FROM dbo.branch_users WHERE user_id = :uid", "uid", u.getId());
                     userRepository.delete(u);
                 } else if (fallbackBranchId != null) {
                     u.setBranchId(fallbackBranchId);
@@ -365,9 +432,14 @@ public class CafeBranchController {
                 }
             }
         }
+        userRepository.flush();
+
+        // Remove all branch-scoped operational & platform records so the branch and its data are completely deleted
+        deleteBranchDependentData(id, effBusinessId);
 
         String bName = branch.getBranchName();
         branchRepository.delete(branch);
+        branchRepository.flush();
 
         if (realTimeSyncService != null) {
             realTimeSyncService.publishEvent(com.ajalkar.cafe.dto.RealTimeEventDto.builder()
@@ -383,6 +455,44 @@ public class CafeBranchController {
         }
 
         return ResponseEntity.ok(ApiResponse.ok("Branch deleted successfully", null));
+    }
+
+    private void deleteBranchDependentData(Long branchId, Long businessId) {
+        // 1. Platform / subscription child tables
+        executeIfTableExists("dbo.refunds", "DELETE FROM dbo.refunds WHERE payment_id IN (SELECT id FROM dbo.platform_payments WHERE branch_id = :bid)", "bid", branchId);
+        executeIfTableExists("dbo.platform_invoices", "DELETE FROM dbo.platform_invoices WHERE branch_id = :bid", "bid", branchId);
+        executeIfTableExists("dbo.subscription_history", "DELETE FROM dbo.subscription_history WHERE subscription_id IN (SELECT id FROM dbo.subscriptions WHERE branch_id = :bid)", "bid", branchId);
+        executeIfTableExists("dbo.platform_payments", "DELETE FROM dbo.platform_payments WHERE branch_id = :bid", "bid", branchId);
+        executeIfTableExists("dbo.subscriptions", "DELETE FROM dbo.subscriptions WHERE branch_id = :bid", "bid", branchId);
+        executeIfTableExists("dbo.branch_products", "DELETE FROM dbo.branch_products WHERE branch_id = :bid", "bid", branchId);
+        executeIfTableExists("dbo.branch_users", "DELETE FROM dbo.branch_users WHERE branch_id = :bid", "bid", branchId);
+
+        // 2. Cafe operational child tables for this branch
+        executeIfTableExists("dbo.cafe_qr_orders", "DELETE FROM dbo.cafe_qr_orders WHERE branch_id = :bid", "bid", branchId);
+        executeIfTableExists("dbo.cafe_payments", "DELETE FROM dbo.cafe_payments WHERE business_id = :bizId AND branch_id = :bid", "bizId", businessId, "bid", branchId);
+        executeIfTableExists("dbo.cafe_bill_items", "DELETE FROM dbo.cafe_bill_items WHERE bill_id IN (SELECT id FROM dbo.cafe_bills WHERE business_id = :bizId AND branch_id = :bid)", "bizId", businessId, "bid", branchId);
+        executeIfTableExists("dbo.cafe_bills", "DELETE FROM dbo.cafe_bills WHERE business_id = :bizId AND branch_id = :bid", "bizId", businessId, "bid", branchId);
+        executeIfTableExists("dbo.cafe_kot_items", "DELETE FROM dbo.cafe_kot_items WHERE kot_id IN (SELECT id FROM dbo.cafe_kots WHERE business_id = :bizId AND branch_id = :bid)", "bizId", businessId, "bid", branchId);
+        executeIfTableExists("dbo.cafe_kots", "DELETE FROM dbo.cafe_kots WHERE business_id = :bizId AND branch_id = :bid", "bizId", businessId, "bid", branchId);
+        executeIfTableExists("dbo.cafe_order_items", "DELETE FROM dbo.cafe_order_items WHERE order_id IN (SELECT id FROM dbo.cafe_orders WHERE business_id = :bizId AND branch_id = :bid)", "bizId", businessId, "bid", branchId);
+        executeIfTableExists("dbo.cafe_orders", "DELETE FROM dbo.cafe_orders WHERE business_id = :bizId AND branch_id = :bid", "bizId", businessId, "bid", branchId);
+        executeIfTableExists("dbo.cafe_tables", "DELETE FROM dbo.cafe_tables WHERE business_id = :bizId AND branch_id = :bid", "bizId", businessId, "bid", branchId);
+        executeIfTableExists("dbo.cafe_menu_items", "DELETE FROM dbo.cafe_menu_items WHERE business_id = :bizId AND branch_id = :bid", "bizId", businessId, "bid", branchId);
+        executeIfTableExists("dbo.cafe_expenses", "DELETE FROM dbo.cafe_expenses WHERE business_id = :bizId AND branch_id = :bid", "bizId", businessId, "bid", branchId);
+        entityManager.flush();
+    }
+
+    private void executeIfTableExists(String tableName, String deleteSql, String p1Name, Object p1Val) {
+        String sql = "IF OBJECT_ID('" + tableName + "', 'U') IS NOT NULL " + deleteSql;
+        entityManager.createNativeQuery(sql).setParameter(p1Name, p1Val).executeUpdate();
+    }
+
+    private void executeIfTableExists(String tableName, String deleteSql, String p1Name, Object p1Val, String p2Name, Object p2Val) {
+        String sql = "IF OBJECT_ID('" + tableName + "', 'U') IS NOT NULL " + deleteSql;
+        entityManager.createNativeQuery(sql)
+                .setParameter(p1Name, p1Val)
+                .setParameter(p2Name, p2Val)
+                .executeUpdate();
     }
 
     private CafeBranchDto.Response mapToResponse(CafeBranch b) {
@@ -403,6 +513,7 @@ public class CafeBranchController {
             }
         }
 
+        boolean canViewPassword = com.ajalkar.cafe.security.SecurityUtils.isCurrentUserAdminOrOwner();
         return CafeBranchDto.Response.builder()
                 .id(b.getId())
                 .businessId(b.getBusinessId())
@@ -412,10 +523,11 @@ public class CafeBranchController {
                 .city(b.getCity())
                 .state(b.getState())
                 .phone(b.getPhone())
+                .email(b.getEmail())
                 .managerName(b.getManagerName())
                 .status(b.getStatus())
                 .adminUsername(username)
-                .adminPassword(null)
+                .adminPassword(canViewPassword ? password : null)
                 .createdAt(b.getCreatedAt())
                 .build();
     }

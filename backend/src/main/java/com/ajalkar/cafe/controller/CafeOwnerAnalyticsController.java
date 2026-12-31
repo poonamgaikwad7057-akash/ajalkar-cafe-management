@@ -5,7 +5,9 @@ import com.ajalkar.cafe.dto.CafeOwnerAnalyticsDto;
 import com.ajalkar.cafe.entity.CafeBill;
 import com.ajalkar.cafe.entity.CafeBranch;
 import com.ajalkar.cafe.entity.CafeExpense;
+import com.ajalkar.cafe.entity.CafeKOT;
 import com.ajalkar.cafe.entity.CafeOrder;
+import com.ajalkar.cafe.entity.CafePayment;
 import com.ajalkar.cafe.entity.CafeUser;
 import com.ajalkar.cafe.repository.*;
 import io.swagger.v3.oas.annotations.Operation;
@@ -35,6 +37,7 @@ public class CafeOwnerAnalyticsController {
     private final CafePaymentRepository paymentRepository;
     private final CafeUserRepository userRepository;
     private final CafeExpenseRepository expenseRepository;
+    private final CafeKOTRepository kotRepository;
     private final CafeMenuItemRepository menuItemRepository;
     private final CafeTableRepository tableRepository;
     private final com.ajalkar.cafe.service.CafeRealTimeSyncService realTimeSyncService;
@@ -340,6 +343,12 @@ public class CafeOwnerAnalyticsController {
                     end = LocalDate.now();
                     timeMultiplier = 365.0;
                     break;
+                case "all":
+                case "all time":
+                    start = LocalDate.of(2000, 1, 1);
+                    end = LocalDate.now().plusYears(1);
+                    timeMultiplier = 365.0;
+                    break;
                 case "custom":
                     if (startDate != null && !startDate.isBlank()) start = LocalDate.parse(startDate.trim());
                     if (endDate != null && !endDate.isBlank()) end = LocalDate.parse(endDate.trim());
@@ -400,9 +409,11 @@ public class CafeOwnerAnalyticsController {
         BigDecimal taxCollected;
         BigDecimal cgst;
         BigDecimal sgst;
+        BigDecimal igst;
         BigDecimal discounts;
         BigDecimal netTaxableSales;
         long totalOrders;
+        long totalInvoicesCount;
         BigDecimal averageTicket;
         long totalItemsDispensed;
 
@@ -421,15 +432,45 @@ public class CafeOwnerAnalyticsController {
                 taxCollected = totalGrossSales.multiply(new BigDecimal("0.05")).divide(new BigDecimal("1.05"), 2, RoundingMode.HALF_UP);
             }
 
-            cgst = taxCollected.divide(BigDecimal.valueOf(2), 2, RoundingMode.HALF_UP);
-            sgst = taxCollected.subtract(cgst);
+            BigDecimal rawCgst = filteredBills.stream()
+                    .map(CafeBill::getCgstAmount)
+                    .filter(Objects::nonNull)
+                    .reduce(BigDecimal.ZERO, BigDecimal::add);
+            BigDecimal rawSgst = filteredBills.stream()
+                    .map(CafeBill::getSgstAmount)
+                    .filter(Objects::nonNull)
+                    .reduce(BigDecimal.ZERO, BigDecimal::add);
+            igst = filteredBills.stream()
+                    .map(CafeBill::getIgstAmount)
+                    .filter(Objects::nonNull)
+                    .reduce(BigDecimal.ZERO, BigDecimal::add);
+
+            if (rawCgst.add(rawSgst).add(igst).compareTo(BigDecimal.ZERO) > 0) {
+                cgst = rawCgst;
+                sgst = rawSgst;
+                if (taxCollected.compareTo(BigDecimal.ZERO) == 0) {
+                    taxCollected = cgst.add(sgst).add(igst);
+                }
+            } else {
+                cgst = taxCollected.divide(BigDecimal.valueOf(2), 2, RoundingMode.HALF_UP);
+                sgst = taxCollected.subtract(cgst);
+            }
 
             discounts = filteredBills.stream()
                     .map(CafeBill::getDiscountAmount)
                     .filter(Objects::nonNull)
                     .reduce(BigDecimal.ZERO, BigDecimal::add);
 
-            netTaxableSales = totalGrossSales.subtract(taxCollected);
+            netTaxableSales = filteredBills.stream()
+                    .map(b -> {
+                        if (b.getTaxableAmount() != null) return b.getTaxableAmount();
+                        if (b.getSubtotal() != null) return b.getSubtotal();
+                        BigDecimal gt = b.getGrandTotal() != null ? b.getGrandTotal() : BigDecimal.ZERO;
+                        BigDecimal ga = b.getGstAmount() != null ? b.getGstAmount() : BigDecimal.ZERO;
+                        return gt.subtract(ga);
+                    })
+                    .reduce(BigDecimal.ZERO, BigDecimal::add);
+            totalInvoicesCount = filteredBills.size();
             totalOrders = filteredOrders.size() > 0 ? (long) filteredOrders.size() : (long) filteredBills.size();
             averageTicket = totalOrders > 0
                     ? totalGrossSales.divide(BigDecimal.valueOf(totalOrders), 2, RoundingMode.HALF_UP)
@@ -448,12 +489,41 @@ public class CafeOwnerAnalyticsController {
             taxCollected = BigDecimal.ZERO;
             cgst = BigDecimal.ZERO;
             sgst = BigDecimal.ZERO;
+            igst = BigDecimal.ZERO;
             discounts = BigDecimal.ZERO;
             netTaxableSales = BigDecimal.ZERO;
+            totalInvoicesCount = 0L;
             totalOrders = 0L;
             averageTicket = BigDecimal.ZERO;
             totalItemsDispensed = 0L;
         }
+
+        // KOT count in scope & period
+        List<CafeKOT> allKots = (specificBranchId != null)
+                ? kotRepository.findByBusinessIdAndBranchId(effBusinessId, specificBranchId)
+                : kotRepository.findByBusinessId(effBusinessId);
+        long totalKotCount = allKots.stream()
+                .filter(k -> k.getStatus() == null || !"CANCELLED".equalsIgnoreCase(k.getStatus().name()))
+                .filter(k -> {
+                    LocalDate kDate = k.getCreatedAt() != null ? k.getCreatedAt().toLocalDate() : LocalDate.now();
+                    return !kDate.isBefore(finalStart) && !kDate.isAfter(finalEnd);
+                })
+                .count();
+
+        // Actual payments collected in scope & period
+        List<CafePayment> allPayments = (specificBranchId != null)
+                ? paymentRepository.findByBusinessIdAndBranchId(effBusinessId, specificBranchId)
+                : paymentRepository.findByBusinessId(effBusinessId);
+        BigDecimal actualPaymentsCollected = allPayments.stream()
+                .filter(p -> p.getStatus() != null && Set.of("SUCCESS", "PAID", "COMPLETED").contains(p.getStatus().toUpperCase()))
+                .filter(p -> {
+                    LocalDate pDate = p.getCompletedAt() != null ? p.getCompletedAt().toLocalDate()
+                            : (p.getCreatedAt() != null ? p.getCreatedAt().toLocalDate() : LocalDate.now());
+                    return !pDate.isBefore(finalStart) && !pDate.isAfter(finalEnd);
+                })
+                .map(CafePayment::getAmount)
+                .filter(Objects::nonNull)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
 
         // Expenses aggregation across selected branch or all branches
         List<CafeExpense> allExpenses = (specificBranchId != null)
@@ -467,12 +537,26 @@ public class CafeOwnerAnalyticsController {
                 })
                 .collect(Collectors.toList());
 
+        BigDecimal totalPurchaseOutflow = rawExpenses.stream()
+                .filter(e -> {
+                    String cat = e.getCategory() != null ? e.getCategory().toLowerCase() : "";
+                    return cat.contains("purchase") || cat.contains("inventory") || cat.contains("stock") || cat.contains("raw material");
+                })
+                .map(CafeExpense::getAmount)
+                .filter(Objects::nonNull)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+
         BigDecimal operatingExpenses = rawExpenses.stream()
+                .filter(e -> {
+                    String cat = e.getCategory() != null ? e.getCategory().toLowerCase() : "";
+                    return !(cat.contains("purchase") || cat.contains("inventory") || cat.contains("stock") || cat.contains("raw material"));
+                })
                 .map(CafeExpense::getAmount)
                 .filter(Objects::nonNull)
                 .reduce(BigDecimal.ZERO, BigDecimal::add);
 
         BigDecimal netSurplus = totalGrossSales.subtract(operatingExpenses);
+        BigDecimal estimatedBusinessNetProfit = totalGrossSales.subtract(operatingExpenses).subtract(totalPurchaseOutflow);
 
         // REAL Hourly Rush intervals calculated from filteredBills
         long morningOrders = 0, lunchOrders = 0, afternoonOrders = 0, eveningOrders = 0, dinnerOrders = 0;
@@ -585,9 +669,15 @@ public class CafeOwnerAnalyticsController {
                 .taxCollected(taxCollected)
                 .cgst(cgst)
                 .sgst(sgst)
+                .igst(igst)
                 .discounts(discounts)
                 .totalItemsDispensed(totalItemsDispensed)
+                .totalInvoicesCount(totalInvoicesCount)
+                .totalKotCount(totalKotCount)
+                .actualPaymentsCollected(actualPaymentsCollected)
                 .operatingExpenses(operatingExpenses)
+                .totalPurchaseOutflow(totalPurchaseOutflow)
+                .estimatedBusinessNetProfit(estimatedBusinessNetProfit)
                 .netSurplus(netSurplus)
                 .salesGrowth(14.2)
                 .timeframe(timeframe)

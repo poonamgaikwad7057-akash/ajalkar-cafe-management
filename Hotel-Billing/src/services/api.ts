@@ -1,4 +1,5 @@
 import axios from 'axios';
+import { getTabItem, setTabItem, removeTabItem } from '../utils/tabSession';
 
 export const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -93,54 +94,24 @@ export const isTokenValid = (token: string | null | undefined): boolean => {
 };
 
 /**
- * Retrieves valid JWT token from localStorage if present, or auto-authenticates.
+ * Retrieves valid JWT token from tab/local storage if present.
+ * Never falls back to hardcoded default credentials.
  */
-export const ensureAuthToken = async (forceRefresh = false): Promise<string | null> => {
+export const ensureAuthToken = async (_forceRefresh = false): Promise<string | null> => {
   if (typeof localStorage === 'undefined') return null;
 
-  if (!forceRefresh) {
-    const existing = localStorage.getItem('ajalkar_token');
-    if (existing && isTokenValid(existing)) {
-      return existing;
-    }
+  const existing = getTabItem('ajalkar_token');
+  if (existing && isTokenValid(existing)) {
+    return existing;
   }
-
-  if (authInFlight) return authInFlight;
-
-  authInFlight = (async () => {
-    try {
-      const res = await axios.post(
-        `${normalizedBaseURL}/auth/login`,
-        { username: 'admin', password: 'admin' },
-        { timeout: 6000 }
-      );
-      const token = res.data?.token || res.data?.data?.token;
-      if (token) {
-        localStorage.setItem('ajalkar_token', token);
-        if (res.data?.user && !localStorage.getItem('ajalkar_user')) {
-          localStorage.setItem('ajalkar_user', JSON.stringify(res.data.user));
-        }
-        if (res.data?.business && !localStorage.getItem('ajalkar_business')) {
-          localStorage.setItem('ajalkar_business', JSON.stringify(res.data.business));
-        }
-        return token;
-      }
-    } catch {
-      // Backend offline or login failed
-    } finally {
-      authInFlight = null;
-    }
-    return null;
-  })();
-
-  return authInFlight;
+  return null;
 };
 
 // Attach Authorization Bearer token if present, auto-authenticating if needed
 api.interceptors.request.use(async (config) => {
   try {
     if (typeof localStorage !== 'undefined') {
-      let token = localStorage.getItem('ajalkar_token');
+      let token = getTabItem('ajalkar_token');
       if (
         !isTokenValid(token) &&
         Date.now() >= backendCooldownUntil &&
@@ -171,9 +142,15 @@ api.interceptors.response.use(
   async (error) => {
     const status = error?.response?.status;
     const data = error?.response?.data;
+    const errCode = String(data?.error || '').toUpperCase();
     const msg = data?.message || error?.message || '';
-    const isDeactivated = /deactivated|inactive/i.test(msg);
+    const isDeactivated =
+      errCode === 'BRANCH_DEACTIVATED' ||
+      errCode === 'BUSINESS_DEACTIVATED' ||
+      errCode === 'ACCOUNT_DEACTIVATED' ||
+      /deactivated|inactive|suspended/i.test(msg);
     const originalRequest = error?.config;
+    const isAuthLoginReq = originalRequest?.url?.includes('/auth/login');
 
     // 1. HTTP 503 / 502 / 504 Auto-Recovery via single shared /actuator/health probe (prevents retry storms)
     if (
@@ -229,13 +206,14 @@ api.interceptors.response.use(
         error.userFriendlyMessage = msg || 'Invalid request details provided.';
       }
     } else if (status === 401) {
-      error.userFriendlyMessage = 'Session expired or unauthorized. Please log in again.';
-      if (isDeactivated && typeof window !== 'undefined' && !window.location.pathname.includes('/login')) {
-        try {
-          localStorage.removeItem('ajalkar_token');
-          localStorage.removeItem('ajalkar_user');
-          localStorage.removeItem('ajalkar_business');
-        } catch {}
+      error.userFriendlyMessage = isDeactivated
+        ? (msg || 'Your branch or account has been suspended/deactivated. Contact your administrator.')
+        : 'Session expired or unauthorized. Please log in again.';
+      if (isDeactivated && !isAuthLoginReq && typeof window !== 'undefined' && !window.location.pathname.includes('/login')) {
+        removeTabItem('ajalkar_token');
+        removeTabItem('ajalkar_user');
+        removeTabItem('ajalkar_business');
+        removeTabItem('ajalkar_selected_branch_id');
         window.location.href = '/login?deactivated=true';
       }
     } else if (status === 402) {
@@ -245,14 +223,13 @@ api.interceptors.response.use(
       }
     } else if (status === 403) {
       error.userFriendlyMessage = isDeactivated
-        ? 'Your account has been deactivated. Contact your administrator.'
+        ? (msg || 'Your branch or account has been suspended/deactivated. Contact your administrator.')
         : msg || 'Access denied: You do not have permissions for this action.';
-      if (isDeactivated && typeof window !== 'undefined' && !window.location.pathname.includes('/login')) {
-        try {
-          localStorage.removeItem('ajalkar_token');
-          localStorage.removeItem('ajalkar_user');
-          localStorage.removeItem('ajalkar_business');
-        } catch {}
+      if (isDeactivated && !isAuthLoginReq && typeof window !== 'undefined' && !window.location.pathname.includes('/login')) {
+        removeTabItem('ajalkar_token');
+        removeTabItem('ajalkar_user');
+        removeTabItem('ajalkar_business');
+        removeTabItem('ajalkar_selected_branch_id');
         window.location.href = '/login?deactivated=true';
       }
     } else if (status === 404) {

@@ -55,6 +55,9 @@ public class PlatformBusinessService {
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private com.ajalkar.cafe.service.CafeRealTimeSyncService realTimeSyncService;
 
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private org.springframework.jdbc.core.JdbcTemplate jdbcTemplate;
+
     private final SecureRandom secureRandom = new SecureRandom();
 
     @Transactional(readOnly = true)
@@ -344,13 +347,14 @@ public class PlatformBusinessService {
         Map<Long, SubscriptionPlan> planMap = planRepository.findAll().stream()
                 .collect(Collectors.toMap(SubscriptionPlan::getId, p -> p, (a, b) -> a));
 
-        List<Subscription> allSubs = subscriptionRepository.findByBusinessIdOrderByCreatedAtDesc(id);
-        List<PlatformBusinessDto.SubscriptionItem> subDtos = allSubs.stream().map(s -> {
+        List<Subscription> rawSubs = subscriptionRepository.findByBusinessIdOrderByCreatedAtDesc(id);
+        List<Subscription> customerSubs = PlatformSubscriptionService.selectCustomerSubscriptions(rawSubs);
+        List<PlatformBusinessDto.SubscriptionItem> subDtos = customerSubs.stream().map(s -> {
             SubscriptionPlan pl = planMap.get(s.getPlanId());
             return PlatformBusinessDto.SubscriptionItem.builder()
                     .id(s.getId())
                     .branchId(s.getBranchId())
-                    .branchName(branchNameMap.getOrDefault(s.getBranchId(), "Branch #" + s.getBranchId()))
+                    .branchName(branchNameMap.getOrDefault(s.getBranchId(), "Primary Account"))
                     .productId(s.getProductId())
                     .productName(productNameMap.getOrDefault(s.getProductId(), "Cafe Management"))
                     .planId(s.getPlanId())
@@ -366,11 +370,10 @@ public class PlatformBusinessService {
                 .filter(s -> Set.of("ACTIVE", "TRIAL").contains(s.getStatus()))
                 .toList();
 
+        Subscription sharedBizSub = customerSubs.stream().findFirst().orElse(null);
+        SubscriptionPlan sharedPlan = sharedBizSub != null ? planMap.get(sharedBizSub.getPlanId()) : null;
+
         List<PlatformBranchDto.BranchSummary> branchDtos = branches.stream().map(br -> {
-            Subscription activeSub = allSubs.stream()
-                    .filter(s -> s.getBranchId().equals(br.getId()))
-                    .findFirst().orElse(null);
-            SubscriptionPlan pl = activeSub != null ? planMap.get(activeSub.getPlanId()) : null;
             return PlatformBranchDto.BranchSummary.builder()
                     .id(br.getId())
                     .businessId(br.getBusinessId())
@@ -387,10 +390,10 @@ public class PlatformBusinessService {
                     .branchAdminUsername(br.getAdminUsername())
                     .status(br.getStatus())
                     .userCount(userRepository.findByBusinessId(id).stream().filter(u -> br.getId().equals(u.getBranchId())).count())
-                    .subscriptionStatus(activeSub != null ? activeSub.getStatus() : "NONE")
-                    .subscriptionPlanName(pl != null ? pl.getName() : "None")
-                    .subscriptionPlanType(activeSub != null ? activeSub.getPlanType() : null)
-                    .subscriptionExpiresAtUtc(activeSub != null ? activeSub.getExpiresAtUtc() : null)
+                    .subscriptionStatus(sharedBizSub != null ? sharedBizSub.getStatus() : "NONE")
+                    .subscriptionPlanName(sharedPlan != null ? sharedPlan.getName() : "None")
+                    .subscriptionPlanType(sharedBizSub != null ? sharedBizSub.getPlanType() : null)
+                    .subscriptionExpiresAtUtc(sharedBizSub != null ? sharedBizSub.getExpiresAtUtc() : null)
                     .createdAt(br.getCreatedAt())
                     .build();
         }).toList();
@@ -576,7 +579,8 @@ public class PlatformBusinessService {
     private PlatformBusinessDto.BusinessSummary toSummary(CafeBusiness b) {
         List<CafeBranch> branches = branchRepository.findByBusinessId(b.getId());
         List<CafeUser> users = userRepository.findByBusinessId(b.getId());
-        List<Subscription> subs = subscriptionRepository.findByBusinessIdOrderByCreatedAtDesc(b.getId());
+        List<Subscription> subs = PlatformSubscriptionService.selectCustomerSubscriptions(
+                subscriptionRepository.findByBusinessIdOrderByCreatedAtDesc(b.getId()));
         long activeSubCount = subs.stream().filter(s -> Set.of("ACTIVE", "TRIAL").contains(s.getStatus())).count();
         List<String> products = businessProductRepository.findByBusinessId(b.getId()).stream()
                 .map(bp -> productRepository.findById(bp.getProductId()).map(Product::getCode).orElse("CAFE"))
@@ -628,6 +632,71 @@ public class PlatformBusinessService {
                 .createdAt(b.getCreatedAt())
                 .archivedAt(b.getArchivedAt())
                 .build();
+    }
+
+    @Transactional
+    public void deleteBusiness(Long id) {
+        if (id == null || id <= 1L) {
+            throw new IllegalStateException("Default primary business (#1) cannot be deleted.");
+        }
+        CafeBusiness biz = businessRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Business not found with ID: " + id));
+        String bizName = biz.getBusinessName();
+
+        if (jdbcTemplate != null) {
+            String[] deleteSqls = new String[] {
+                "DELETE FROM support_replies WHERE ticket_id IN (SELECT id FROM support_tickets WHERE business_id = ?)",
+                "DELETE FROM support_tickets WHERE business_id = ?",
+                "DELETE FROM refunds WHERE business_id = ?",
+                "DELETE FROM platform_invoices WHERE business_id = ?",
+                "DELETE FROM platform_payments WHERE business_id = ?",
+                "DELETE FROM subscription_history WHERE business_id = ?",
+                "DELETE FROM subscriptions WHERE business_id = ?",
+                "DELETE FROM branch_products WHERE branch_id IN (SELECT id FROM cafe_branches WHERE business_id = ?)",
+                "DELETE FROM business_products WHERE business_id = ?",
+                "DELETE FROM branch_users WHERE branch_id IN (SELECT id FROM cafe_branches WHERE business_id = ?)",
+                "DELETE FROM business_users WHERE business_id = ?",
+                "DELETE FROM user_roles WHERE user_id IN (SELECT id FROM cafe_users WHERE business_id = ?)",
+                "DELETE FROM user_module_permissions WHERE user_id IN (SELECT id FROM cafe_users WHERE business_id = ?)",
+                "DELETE FROM user_sessions WHERE user_id IN (SELECT id FROM cafe_users WHERE business_id = ?)",
+                "DELETE FROM cafe_order_items WHERE order_id IN (SELECT id FROM cafe_orders WHERE business_id = ?)",
+                "DELETE FROM cafe_kot_items WHERE kot_id IN (SELECT id FROM cafe_kots WHERE business_id = ?)",
+                "DELETE FROM cafe_payments WHERE business_id = ?",
+                "DELETE FROM cafe_bills WHERE business_id = ?",
+                "DELETE FROM cafe_kots WHERE business_id = ?",
+                "DELETE FROM cafe_orders WHERE business_id = ?",
+                "DELETE FROM cafe_tables WHERE business_id = ?",
+                "DELETE FROM cafe_menu_items WHERE business_id = ?",
+                "DELETE FROM cafe_expenses WHERE business_id = ?",
+                "DELETE FROM cafe_settings WHERE business_id = ?",
+                "DELETE FROM cafe_users WHERE business_id = ?",
+                "DELETE FROM cafe_branches WHERE business_id = ?",
+                "DELETE FROM cafe_businesses WHERE id = ?"
+            };
+            for (String sql : deleteSqls) {
+                try {
+                    jdbcTemplate.update(sql, id);
+                } catch (Exception ignored) {
+                    // Table may not exist in all environments
+                }
+            }
+        } else {
+            businessRepository.delete(biz);
+        }
+
+        auditLogService.record("BUSINESS", "BUSINESS_DELETED", "CAFE_BUSINESS", String.valueOf(id),
+                id, null, "CAFE", null, Map.of("businessName", bizName), "SUCCESS");
+
+        if (realTimeSyncService != null) {
+            realTimeSyncService.publishAfterCommit(com.ajalkar.cafe.dto.RealTimeEventDto.builder()
+                    .eventType("BUSINESS_UPDATED")
+                    .businessId(id)
+                    .entityId(String.valueOf(id))
+                    .action("DELETE")
+                    .timestamp(System.currentTimeMillis())
+                    .message("Business deleted: " + bizName)
+                    .build());
+        }
     }
 
     public LocalDateTime resolveExpiry(SubscriptionPlan plan, LocalDateTime startsAtUtc) {

@@ -2,18 +2,25 @@ package com.ajalkar.cafe.platform.controller;
 
 import com.ajalkar.cafe.dto.ApiResponse;
 import com.ajalkar.cafe.platform.dto.PlatformPaymentDto;
+import com.ajalkar.cafe.platform.entity.PaymentWebhookEvent;
+import com.ajalkar.cafe.platform.repository.PaymentWebhookEventRepository;
 import com.ajalkar.cafe.platform.service.PlatformInvoiceService;
 import com.ajalkar.cafe.platform.service.PlatformPaymentService;
+import com.ajalkar.cafe.platform.service.RazorpayClientService;
 import com.ajalkar.cafe.security.SecurityUtils;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.data.domain.Sort;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
+
+import java.util.Map;
 
 @RestController
 @RequiredArgsConstructor
@@ -22,6 +29,8 @@ public class PlatformPaymentController {
 
     private final PlatformPaymentService paymentService;
     private final PlatformInvoiceService invoiceService;
+    private final RazorpayClientService razorpayClientService;
+    private final PaymentWebhookEventRepository webhookEventRepository;
 
     @PostMapping("/api/payments/create-order")
     @Operation(summary = "Create Razorpay payment order with authoritative GST breakdown")
@@ -39,6 +48,31 @@ public class PlatformPaymentController {
         return ResponseEntity.ok(ApiResponse.ok("Payment verified and subscription activated", paymentService.verifyAndActivate(request)));
     }
 
+    @PostMapping("/api/payments/fail")
+    @Operation(summary = "Record Razorpay checkout failure or cancellation for a pending order")
+    public ResponseEntity<ApiResponse<PlatformPaymentDto.PaymentDetail>> markPaymentFailed(
+            @Valid @RequestBody PlatformPaymentDto.FailPaymentRequest request
+    ) {
+        return ResponseEntity.ok(ApiResponse.ok("Payment failure recorded", paymentService.markPaymentFailed(request)));
+    }
+
+    @PostMapping("/api/payments/manual-submit")
+    @Operation(summary = "Submit manual UPI / UTR payment verification for Super Admin approval")
+    public ResponseEntity<ApiResponse<PlatformPaymentDto.PaymentDetail>> submitManualPayment(
+            @Valid @RequestBody PlatformPaymentDto.ManualSubmitRequest request
+    ) {
+        return ResponseEntity.ok(ApiResponse.ok("Payment verification submitted", paymentService.submitManualPayment(request)));
+    }
+
+    @GetMapping("/api/payments/my-subscription")
+    @Operation(summary = "Fetch current business/branch subscription status")
+    public ResponseEntity<ApiResponse<PlatformPaymentDto.MySubscriptionResponse>> getMySubscription(
+            @RequestParam(required = false) Long businessId,
+            @RequestParam(required = false) Long branchId
+    ) {
+        return ResponseEntity.ok(ApiResponse.ok("Subscription status fetched", paymentService.getMySubscription(businessId, branchId)));
+    }
+
     @PostMapping("/api/payments/webhook")
     @Operation(summary = "Idempotent Razorpay webhook endpoint")
     public ResponseEntity<ApiResponse<Void>> webhook(
@@ -48,6 +82,41 @@ public class PlatformPaymentController {
     ) {
         paymentService.processWebhook(rawPayload, signature, eventId);
         return ResponseEntity.ok(ApiResponse.ok("Webhook processed", null));
+    }
+
+    @GetMapping("/api/superadmin/razorpay/config")
+    @Operation(summary = "Get Razorpay configuration summary (secrets masked)")
+    public ResponseEntity<ApiResponse<PlatformPaymentDto.RazorpayConfigResponse>> getRazorpayConfig() {
+        SecurityUtils.requirePlatformRoles("SUPER_ADMIN", "PLATFORM_ADMIN");
+        return ResponseEntity.ok(ApiResponse.ok("Razorpay configuration fetched", razorpayClientService.getConfigSummary()));
+    }
+
+    @PutMapping("/api/superadmin/razorpay/config")
+    @Operation(summary = "Update Razorpay configuration (Super Admin only)")
+    public ResponseEntity<ApiResponse<PlatformPaymentDto.RazorpayConfigResponse>> updateRazorpayConfig(
+            @RequestBody PlatformPaymentDto.RazorpayConfigUpdateRequest request
+    ) {
+        SecurityUtils.requirePlatformRoles("SUPER_ADMIN");
+        return ResponseEntity.ok(ApiResponse.ok("Razorpay configuration saved", razorpayClientService.saveConfig(request)));
+    }
+
+    @PostMapping("/api/superadmin/razorpay/test-connection")
+    @Operation(summary = "Test live connection to Razorpay REST API")
+    public ResponseEntity<ApiResponse<PlatformPaymentDto.RazorpayConfigResponse>> testRazorpayConnection() {
+        SecurityUtils.requirePlatformRoles("SUPER_ADMIN", "PLATFORM_ADMIN");
+        return ResponseEntity.ok(ApiResponse.ok("Razorpay connection checked", razorpayClientService.testConnection()));
+    }
+
+    @GetMapping("/api/superadmin/webhooks")
+    @Operation(summary = "List recent Razorpay webhook events")
+    public ResponseEntity<ApiResponse<Page<PaymentWebhookEvent>>> listWebhooks(
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size
+    ) {
+        SecurityUtils.requirePlatformRoles("SUPER_ADMIN", "PLATFORM_ADMIN", "PLATFORM_FINANCE");
+        return ResponseEntity.ok(ApiResponse.ok("Webhook events fetched",
+                webhookEventRepository.findAll(PageRequest.of(Math.max(0, page), Math.min(100, Math.max(1, size)),
+                        Sort.by(Sort.Direction.DESC, "id")))));
     }
 
     @GetMapping("/api/superadmin/payments")
@@ -75,6 +144,17 @@ public class PlatformPaymentController {
     public ResponseEntity<ApiResponse<PlatformPaymentDto.PaymentDetail>> approve(@PathVariable Long id) {
         SecurityUtils.requirePlatformRoles("SUPER_ADMIN", "PLATFORM_ADMIN", "PLATFORM_FINANCE");
         return ResponseEntity.ok(ApiResponse.ok("Payment approved and subscription activated", paymentService.approvePayment(id)));
+    }
+
+    @PostMapping("/api/superadmin/payments/{id}/reject")
+    @Operation(summary = "Reject pending payment and issue refund if paid via Razorpay")
+    public ResponseEntity<ApiResponse<PlatformPaymentDto.PaymentDetail>> reject(
+            @PathVariable Long id,
+            @RequestBody(required = false) Map<String, String> body
+    ) {
+        SecurityUtils.requirePlatformRoles("SUPER_ADMIN", "PLATFORM_ADMIN", "PLATFORM_FINANCE");
+        String reason = body != null ? body.get("reason") : null;
+        return ResponseEntity.ok(ApiResponse.ok("Payment rejected and refunded if captured", paymentService.rejectPayment(id, reason)));
     }
 
     @PostMapping("/api/superadmin/payments/{id}/refund")
@@ -111,6 +191,15 @@ public class PlatformPaymentController {
                 .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=invoice-" + id + ".pdf")
                 .contentType(MediaType.APPLICATION_PDF)
                 .body(pdf);
+    }
+
+    @GetMapping("/api/owner/payments")
+    public ResponseEntity<ApiResponse<Page<PlatformPaymentDto.PaymentSummary>>> listOwnerPayments(
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size
+    ) {
+        Long effBiz = SecurityUtils.validateAndGetBusinessId(null);
+        return ResponseEntity.ok(ApiResponse.ok("Business payments fetched", paymentService.listPayments(effBiz, null, null, null, page, size)));
     }
 
     @GetMapping("/api/owner/invoices")

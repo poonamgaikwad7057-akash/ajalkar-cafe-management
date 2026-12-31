@@ -142,8 +142,12 @@ public final class SecurityUtils {
         }
 
         // 2. All tenant users are strictly locked to their authenticated business.
-        // We always enforce authBusinessId so any client-side default or stale param cannot leak data or cause 403.
+        // Reject explicit cross-tenant tampering (?businessId > 1 mismatch), while safely clamping legacy default businessId=1 callers to authBusinessId.
         if (authBusinessId != null) {
+            if (clientSuppliedBusinessId != null && clientSuppliedBusinessId > 1L && !authBusinessId.equals(clientSuppliedBusinessId)) {
+                throw new org.springframework.security.access.AccessDeniedException(
+                        "Access denied: You do not have permission to access another business's resources.");
+            }
             return authBusinessId;
         }
 

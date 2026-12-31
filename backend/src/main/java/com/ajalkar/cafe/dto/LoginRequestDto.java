@@ -15,5 +15,6 @@ public class LoginRequestDto {
     private String username;
     @NotBlank(message = "Password is required")
     private String password;
+    @com.fasterxml.jackson.annotation.JsonAlias({"otpCode", "verificationCode"})
     private String totpCode;
 }

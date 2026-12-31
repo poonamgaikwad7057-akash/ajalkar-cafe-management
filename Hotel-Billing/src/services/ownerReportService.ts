@@ -67,9 +67,15 @@ export interface OwnerReportsResponse {
   taxCollected: number;
   cgst: number;
   sgst: number;
+  igst?: number;
   discounts: number;
   totalItemsDispensed: number;
+  totalInvoicesCount?: number;
+  totalKotCount?: number;
+  actualPaymentsCollected?: number;
   operatingExpenses: number;
+  totalPurchaseOutflow?: number;
+  estimatedBusinessNetProfit?: number;
   netSurplus: number;
   salesGrowth: number;
   timeframe: string;

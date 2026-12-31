@@ -11,16 +11,17 @@ import {
   ActivityIndicator,
   Alert,
   Modal,
-  Share,
   Image,
   Platform,
 } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
+import { useNavigation } from '@react-navigation/native';
 import { useAuth } from '../context/AuthContext';
-import { settingsService, tableService } from '../services/cafeApi';
+import { settingsService, tableService, reportsService, branchService } from '../services/cafeApi';
 import { useRealTimeSync } from '../services/realTimeSyncService';
 import { CafeSettingsConfig, CafeTable, CafePaymentMethodConfig } from '../types';
 import { CafeHeader } from '../components/CafeHeader';
+import { RupeeAwareIcon } from '../components/RupeeAwareIcon';
 import { toast } from '../services/cafeToastService';
 import { exportMobileOperationsBackup } from '../utils/cafeOperationsBackup';
 import {
@@ -34,6 +35,8 @@ import {
 import { COLORS, FONT_SIZES, RADIUS, SHADOWS, SPACING } from '../theme/cafeTheme';
 import { Feather } from '@expo/vector-icons';
 import { ThemedValidatedInput } from '../components/ThemedValidatedInput';
+import { LegalPolicyModal, LegalDocKey } from '../components/LegalPolicyModal';
+import { TwoFactorMobileCard } from '../components/TwoFactorMobileCard';
 import { GsapScreenWrapper } from '../components/GsapScreenWrapper';
 import { SettingsSkeleton } from '../components/CafeSkeleton';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -56,6 +59,16 @@ import {
 import { CafeLanguage, translateDbText } from '../utils/dbTranslate';
 import { useCafeLanguage, getStoredCafeLanguage, setStoredCafeLanguage } from '../utils/useCafeLanguage';
 import { ReceiptPreview } from '../components/ReceiptPreview';
+import Svg, { Path } from 'react-native-svg';
+import {
+  buildCommonMenuQrUrl,
+  buildQrSvgPath,
+  downloadOrShareCommonQrMobile,
+  printCommonQrMobile,
+  resolveDefaultQrBaseUrl,
+  saveQrBaseUrl,
+  TableQrBrandInfo,
+} from '../utils/mobileTableQrHelper';
 
 export type SettingsTab =
   | 'business'
@@ -65,8 +78,7 @@ export type SettingsTab =
   | 'printer'
   | 'tables'
   | 'language'
-  | 'account'
-  | 'plans';
+  | 'legal';
 
 interface TabCategory {
   groupName: string;
@@ -99,7 +111,12 @@ const SETTINGS_CATEGORIES: TabCategory[] = [
     tabs: [
       { id: 'printer', label: 'Hardware & Thermal Printer', icon: 'printer' },
       { id: 'tables', label: 'Tables & Floor Layout', icon: 'grid' },
-      { id: 'account', label: 'Security & Data Reset', icon: 'shield' },
+    ],
+  },
+  {
+    groupName: 'Compliance & Account',
+    tabs: [
+      { id: 'legal', label: 'Legal & Privacy', icon: 'shield' },
     ],
   },
 ];
@@ -167,7 +184,7 @@ const DEFAULT_PAYMENT_METHODS: CafePaymentMethodConfig[] = [
 
 const getPaymentMethodVisual = (name: string) => {
   const lower = name.toLowerCase();
-  if (lower.includes('cash')) return { icon: 'dollar-sign' as const, color: '#16A34A' };
+  if (lower.includes('cash')) return { icon: 'currency-rupee' as const, color: '#16A34A' };
   if (lower.includes('upi') || lower.includes('qr')) return { icon: 'smartphone' as const, color: '#2563EB' };
   if (lower.includes('card') || lower.includes('pos')) return { icon: 'credit-card' as const, color: '#7C3AED' };
   if (lower.includes('wallet')) return { icon: 'pocket' as const, color: '#D97706' };
@@ -179,13 +196,11 @@ const getPaymentMethodVisual = (name: string) => {
 };
 
 export const SettingsScreen: React.FC = () => {
-  const { businessId, user, logout, isOwner, isSingleUser, isBranchUser, selectedBranchId, branches } = useAuth();
+  const navigation = useNavigation<any>();
+  const { businessId, user, business, logout, isOwner, isSingleUser, isBranchUser, selectedBranchId, branches } = useAuth();
   const hqBranchId = branches?.[0]?.id;
   const effectiveBranchId = selectedBranchId != null ? Number(selectedBranchId) : user?.branchId != null ? Number(user.branchId) : (hqBranchId ?? 1);
   const isMainBranchAdmin = isOwner && (selectedBranchId == null || !user?.branchId || effectiveBranchId === Number(user?.branchId) || effectiveBranchId === Number(hqBranchId) || effectiveBranchId === 1);
-  // Upgrade Plan and Bank Details are allowed for Single Users and Central Admin/Owner.
-  // They are strictly hidden for branch accounts/outlets.
-  const canAccessPlansAndBank = !isBranchUser;
   const { language, changeLanguage, tr, tDb } = useCafeLanguage();
 
   const [activeTab, setActiveTab] = useState<SettingsTab>('business');
@@ -195,6 +210,8 @@ export const SettingsScreen: React.FC = () => {
   const [loading, setLoading] = useState<boolean>(true);
   const [saving, setSaving] = useState<boolean>(false);
   const [refreshing, setRefreshing] = useState<boolean>(false);
+  const [exportingBackupFormat, setExportingBackupFormat] = useState<'pdf' | 'csv' | null>(null);
+  const [backupEmailSending, setBackupEmailSending] = useState<boolean>(false);
   const lastLocalSaveAtRef = useRef<number>(0);
 
   // Universal Thermal Printer Manager State
@@ -229,31 +246,14 @@ export const SettingsScreen: React.FC = () => {
     setServiceChargeInput(String(sc));
   }, []);
 
-  // Tax & Service Charge Input State
-  const [totalGstInput, setTotalGstInput] = useState<string>('5');
-  const [cgstInput, setCgstInput] = useState<string>('2.5');
-  const [sgstInput, setSgstInput] = useState<string>('2.5');
-  const [serviceChargeInput, setServiceChargeInput] = useState<string>('0');
-
-  const syncTaxInputsFromConfig = useCallback((cfg?: Partial<CafeSettingsConfig> | null) => {
-    const gst = Number(cfg?.gstRate ?? cfg?.taxRate ?? 5);
-    const isSplit = cfg?.splitGst ?? true;
-    const cgst = cfg?.cgstRate !== undefined ? Number(cfg.cgstRate) : (isSplit ? Number((gst / 2).toFixed(2)) : 0);
-    const sgst = cfg?.sgstRate !== undefined ? Number(cfg.sgstRate) : (isSplit ? Number((gst / 2).toFixed(2)) : 0);
-    const sc = Number(cfg?.serviceChargeRate ?? cfg?.serviceCharge ?? 0);
-    setTotalGstInput(String(gst));
-    setCgstInput(String(cgst));
-    setSgstInput(String(sgst));
-    setServiceChargeInput(String(sc));
-  }, []);
-
   // Modals
   const [btModalVisible, setBtModalVisible] = useState<boolean>(false);
   const [connectedBtDevice, setConnectedBtDevice] = useState<BluetoothPrinterDevice | null>(null);
   const [addMethodModalVisible, setAddMethodModalVisible] = useState<boolean>(false);
   const [newMethodName, setNewMethodName] = useState<string>('');
   const [statePickerVisible, setStatePickerVisible] = useState<boolean>(false);
-  const [currencyModalVisible, setCurrencyModalVisible] = useState<boolean>(false);
+  const [legalModalVisible, setLegalModalVisible] = useState<boolean>(false);
+  const [legalModalDoc, setLegalModalDoc] = useState<LegalDocKey>('privacy-policy');
   const [dateFormatModalVisible, setDateFormatModalVisible] = useState<boolean>(false);
   const [timezoneModalVisible, setTimezoneModalVisible] = useState<boolean>(false);
   const [addTableModalVisible, setAddTableModalVisible] = useState<boolean>(false);
@@ -270,19 +270,73 @@ export const SettingsScreen: React.FC = () => {
   const [newTableSection, setNewTableSection] = useState('Main Hall');
   const [addingTable, setAddingTable] = useState(false);
 
+  // Common Table QR Ordering State
+  const [qrBaseUrl, setQrBaseUrl] = useState<string>('http://10.137.22.157:5173');
+  const [commonQrModalVisible, setCommonQrModalVisible] = useState<boolean>(false);
+  const [qrActionBusy, setQrActionBusy] = useState<string | null>(null);
+
+  useEffect(() => {
+    resolveDefaultQrBaseUrl().then((url) => {
+      if (url) setQrBaseUrl(url);
+    });
+  }, []);
+
+  const qrBrandInfo: TableQrBrandInfo = useMemo(() => {
+    const activeBranch = branches.find((b) => Number(b.id) === Number(effectiveBranchId));
+    return {
+      cafeName: form?.restaurantName || 'Ajalkar Cafe',
+      branchName: activeBranch?.branchName,
+      logo: form?.logo,
+    };
+  }, [branches, effectiveBranchId, form?.restaurantName, form?.logo]);
+
+  const commonQrUrl = useMemo(
+    () => buildCommonMenuQrUrl(qrBaseUrl, businessId || 1, effectiveBranchId),
+    [qrBaseUrl, businessId, effectiveBranchId]
+  );
+
+  const commonQrThumbPath = useMemo(() => buildQrSvgPath(commonQrUrl, 1), [commonQrUrl]);
+  const commonQrModalPath = useMemo(() => buildQrSvgPath(commonQrUrl, 2), [commonQrUrl]);
+
+  const handleSaveQrBaseUrl = async () => {
+    const saved = await saveQrBaseUrl(qrBaseUrl);
+    if (saved) {
+      setQrBaseUrl(saved);
+      toast.saved('QR ordering URL saved');
+    } else {
+      const def = await resolveDefaultQrBaseUrl();
+      setQrBaseUrl(def);
+      toast.info('Reset QR URL to detected network host');
+    }
+  };
+
+  const handlePrintCommonQr = async () => {
+    setQrActionBusy('print');
+    try {
+      await printCommonQrMobile(commonQrUrl, qrBrandInfo);
+    } catch (e: any) {
+      toast.error(e?.message || 'Could not print menu QR');
+    } finally {
+      setQrActionBusy(null);
+    }
+  };
+
+  const handleDownloadCommonQr = async () => {
+    setQrActionBusy('dl');
+    try {
+      await downloadOrShareCommonQrMobile(commonQrUrl, qrBrandInfo);
+      toast.saved('QR image saved to Gallery / Photos!');
+    } catch (e: any) {
+      toast.error(e?.message || 'Could not export menu QR');
+    } finally {
+      setQrActionBusy(null);
+    }
+  };
+
   // Live Receipt Preview Mode
   const [previewPaperWidth, setPreviewPaperWidth] = useState<'80mm' | '58mm'>('80mm');
   const [previewDocType, setPreviewDocType] = useState<'RECEIPT' | 'KOT'>('RECEIPT');
   const [previewOrderMode, setPreviewOrderMode] = useState<'DINE_IN' | 'TAKEAWAY'>('DINE_IN');
-
-  // Plan & Subscription Upgrade State
-  const [billingCycle, setBillingCycle] = useState<'MONTHLY' | 'ANNUAL'>('MONTHLY');
-  const [currentPlanTier, setCurrentPlanTier] = useState<string>('pro');
-  const [upgradingPlan, setUpgradingPlan] = useState<boolean>(false);
-
-  const handleUpgradePlan = (_planId: string, _planName: string) => {
-    navigate('PlanUpgrade');
-  };
 
   // Localization & Language State
   const [selectedLanguage, setSelectedLanguage] = useState<CafeLanguage>(language);
@@ -396,16 +450,72 @@ export const SettingsScreen: React.FC = () => {
 
   const loadData = useCallback(async () => {
     try {
-      const [fetchedSettings, fetchedTables] = await Promise.all([
+      const [fetchedSettings, fetchedTables, fetchedBranches] = await Promise.all([
         settingsService.getSettings(businessId),
         tableService.getTables(businessId, undefined, undefined, true).catch(() => []),
+        isBranchUser && (!branches || branches.length === 0)
+          ? branchService.getBranches(businessId).catch(() => [])
+          : Promise.resolve(branches || []),
       ]);
-      setForm(fetchedSettings);
-      setSavedForm(fetchedSettings);
+
+      let mergedSettings: CafeSettingsConfig = { ...fetchedSettings };
+      const allBranches = Array.isArray(fetchedBranches) && fetchedBranches.length > 0 ? fetchedBranches : (branches || []);
+      const hqId = allBranches.length > 0 ? Number(allBranches[0].id) : 1;
+      const isSubBranchView = isBranchUser || (allBranches.length > 0 && Number(effectiveBranchId) !== hqId);
+      if (isSubBranchView) {
+        const matchedBranch = allBranches.find((b: any) => Number(b.id) === Number(effectiveBranchId));
+        if (matchedBranch) {
+          const branchAddr = [matchedBranch.address, matchedBranch.city]
+            .filter((p) => p && String(p).trim().length > 0)
+            .join(', ');
+          mergedSettings = {
+            ...mergedSettings,
+            restaurantName: matchedBranch.branchName || mergedSettings.restaurantName,
+            ownerName: matchedBranch.managerName || user?.fullName || mergedSettings.ownerName,
+            phone: matchedBranch.phone || (user as any)?.phone || mergedSettings.phone,
+            email: matchedBranch.email || (user as any)?.email || mergedSettings.email,
+            address: branchAddr || mergedSettings.address,
+            state: matchedBranch.state || mergedSettings.state,
+          };
+        }
+        try {
+          const rawBranchOverride = await AsyncStorage.getItem(`@cafe_branch_profile_${businessId}_${effectiveBranchId}`);
+          if (rawBranchOverride) {
+            mergedSettings = { ...mergedSettings, ...JSON.parse(rawBranchOverride) };
+          }
+        } catch {}
+      } else {
+        const bizAddr = [business?.address, business?.city]
+          .filter((p) => p && String(p).trim().length > 0)
+          .join(', ');
+        mergedSettings = {
+          ...mergedSettings,
+          restaurantName: mergedSettings.restaurantName || business?.name || 'My Cafe & Bistro',
+          ownerName: (mergedSettings.ownerName && mergedSettings.ownerName !== 'Admin / Owner')
+            ? mergedSettings.ownerName
+            : (business?.ownerName || user?.fullName || mergedSettings.ownerName),
+          phone: mergedSettings.phone || business?.phone || (user as any)?.phone || '',
+          email: mergedSettings.email || business?.contactEmail || (user as any)?.email || '',
+          address: mergedSettings.address || bizAddr || '',
+          state: mergedSettings.state || business?.state || 'Maharashtra',
+        };
+      }
+
+      const hdr = (mergedSettings.receiptHeader || '').trim();
+      if (
+        mergedSettings.restaurantName &&
+        !mergedSettings.restaurantName.toUpperCase().includes('AJALKAR') &&
+        (!hdr || /^Welcome to (AJALKAR Cafe & Bistro|Our Cafe|My Cafe & Bistro)!?$/i.test(hdr))
+      ) {
+        mergedSettings.receiptHeader = `Welcome to ${mergedSettings.restaurantName}`;
+      }
+
+      setForm(mergedSettings);
+      setSavedForm(mergedSettings);
       setTables(fetchedTables);
-      syncTaxInputsFromConfig(fetchedSettings);
-      if (fetchedSettings?.paperWidth) {
-        setPreviewPaperWidth(fetchedSettings.paperWidth);
+      syncTaxInputsFromConfig(mergedSettings);
+      if (mergedSettings?.paperWidth) {
+        setPreviewPaperWidth(mergedSettings.paperWidth);
       }
       const storedLang = await getStoredCafeLanguage();
       setSelectedLanguage(storedLang);
@@ -417,7 +527,7 @@ export const SettingsScreen: React.FC = () => {
       setLoading(false);
       setRefreshing(false);
     }
-  }, [businessId]);
+  }, [businessId, effectiveBranchId, isBranchUser, branches, business, user]);
 
   useEffect(() => {
     loadData();
@@ -481,14 +591,6 @@ export const SettingsScreen: React.FC = () => {
     } catch (err: any) {
       Alert.alert('Image Error', err?.message || 'Could not pick logo image');
     }
-  };
-
-  const getCurrencyDisplay = (val?: string) => {
-    const c = val || '';
-    if (c.includes('USD') || c.includes('$')) return 'US Dollar ($)';
-    if (c.includes('EUR') || c.includes('€')) return 'Euro (€)';
-    if (c.includes('AED') || c.includes('د.إ')) return 'UAE Dirham (AED)';
-    return 'Indian Rupee (₹)';
   };
 
   const getDateFormatDisplay = (val?: string) => {
@@ -862,14 +964,6 @@ export const SettingsScreen: React.FC = () => {
         ...form,
         paymentMethodItems: paymentMethodsList,
       };
-      if (!canAccessPlansAndBank) {
-        delete formToSave.bankName;
-        delete formToSave.accountHolderName;
-        delete formToSave.accountNumber;
-        delete formToSave.ifscCode;
-        delete formToSave.upiId;
-        delete formToSave.bankPhoneNumber;
-      }
 
       // Send only changed fields over HTTP to make Save instant (skips re-uploading unchanged base64 logo)
       const dirtyPatch: Partial<CafeSettingsConfig> = {};
@@ -899,15 +993,38 @@ export const SettingsScreen: React.FC = () => {
         dirtyPatch.cardEnabled = formToSave.cardEnabled;
         dirtyPatch.walletEnabled = false;
       }
-
       lastLocalSaveAtRef.current = Date.now();
-      const updated = await settingsService.updateSettings(
-        businessId,
-        formToSave,
-        Object.keys(dirtyPatch).length > 0 ? dirtyPatch : undefined
-      );
+      if (isBranchUser) {
+        await AsyncStorage.setItem(
+          `@cafe_branch_profile_${businessId}_${effectiveBranchId}`,
+          JSON.stringify({
+            restaurantName: formToSave.restaurantName,
+            ownerName: formToSave.ownerName,
+            phone: formToSave.phone,
+            email: formToSave.email,
+            address: formToSave.address,
+            state: formToSave.state,
+            logo: formToSave.logo,
+          })
+        ).catch(() => {});
+        delete dirtyPatch.restaurantName;
+        delete dirtyPatch.ownerName;
+        delete dirtyPatch.phone;
+        delete dirtyPatch.email;
+        delete dirtyPatch.address;
+        delete dirtyPatch.state;
+        delete dirtyPatch.logo;
+      }
+
+      const updated = Object.keys(dirtyPatch).length > 0 || !isBranchUser
+        ? await settingsService.updateSettings(
+            businessId,
+            formToSave,
+            Object.keys(dirtyPatch).length > 0 ? dirtyPatch : undefined
+          )
+        : formToSave;
       const fullUpdated = {
-        ...updated,
+        ...(isBranchUser ? { ...updated, ...formToSave } : updated),
         paymentMethodItems: updated.paymentMethodItems || paymentMethodsList,
       };
       setForm(fullUpdated);
@@ -941,11 +1058,8 @@ export const SettingsScreen: React.FC = () => {
   };
 
   const allTabs = useMemo(() => {
-    return SETTINGS_CATEGORIES.flatMap((c) => c.tabs).filter((tab) => {
-      if (tab.id === 'plans' && !canAccessPlansAndBank) return false;
-      return true;
-    });
-  }, [canAccessPlansAndBank]);
+    return SETTINGS_CATEGORIES.flatMap((c) => c.tabs);
+  }, []);
 
   if (loading && !refreshing) {
     return <SettingsSkeleton />;
@@ -1016,10 +1130,7 @@ export const SettingsScreen: React.FC = () => {
           {activeTab === 'business' && form && (
             <View style={styles.sectionWrap}>
               <View style={[styles.panelCard, SHADOWS.card]}>
-                <Text style={styles.panelTitle}>{"Business & Café Profile"}</Text>
-                <Text style={styles.panelSubtitle}>
-                  {"Manage brand details, receipt headers, official contacts, and business identifiers printed on customer bills."}
-                </Text>
+                <Text style={[styles.panelTitle, { marginBottom: 10 }]}>{"Business & Café Profile"}</Text>
 
                 {/* Brand Identity & Logo Card (Exact Web Match) */}
                 <View style={styles.brandLogoCard}>
@@ -1175,20 +1286,7 @@ export const SettingsScreen: React.FC = () => {
                   />
                 </View>
 
-                {/* Row 5: Regional Formats as Dropdowns (Base Currency, Standard Date & Timestamp, Timezone) */}
-                <View style={styles.inputGroup}>
-                  <Text style={styles.inputLabel}>{"Base Currency"}</Text>
-                  <TouchableOpacity
-                    style={styles.pickerSelector}
-                    onPress={() => setCurrencyModalVisible(true)}
-                  >
-                    <Text style={styles.pickerSelectorText}>
-                      {getCurrencyDisplay(form.currency)}
-                    </Text>
-                    <Feather name="chevron-down" size={16} color={COLORS.textSecondary} />
-                  </TouchableOpacity>
-                </View>
-
+                {/* Row 5: Regional Formats as Dropdowns (Standard Date & Timestamp, Timezone) */}
                 <View style={styles.inputGroup}>
                   <Text style={styles.inputLabel}>{"Standard Date & Timestamp"}</Text>
                   <TouchableOpacity
@@ -1214,318 +1312,199 @@ export const SettingsScreen: React.FC = () => {
                     <Feather name="chevron-down" size={16} color={COLORS.textSecondary} />
                   </TouchableOpacity>
                 </View>
+              </View>
 
-                {/* ================= BANK DETAILS CARD ================= */}
-                {canAccessPlansAndBank && (
-                  <View style={[styles.panelCard, SHADOWS.card, { marginTop: 16 }]}>
-                    <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
-                      <Text style={styles.panelTitle}>{"Bank Details"}</Text>
-                      <View style={{
-                        paddingHorizontal: 8,
-                        paddingVertical: 2,
-                        borderRadius: 4,
-                        borderWidth: 1,
-                        borderColor: '#CBD5E1',
-                        backgroundColor: '#F1F5F9',
-                      }}>
-                        <Text style={{ fontSize: 10, fontWeight: '700', color: '#64748B', letterSpacing: 0.5 }}>
-                          OPTIONAL
+              {isSingleUser && (
+                <>
+                  {/* Terminal PIN Card */}
+                  <View style={[styles.panelCard, SHADOWS.card]}>
+                    <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <View style={{ flex: 1 }}>
+                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                          <Feather name="lock" size={16} color={COLORS.primary} />
+                          <Text style={styles.panelTitle}>{"Manager Authorization PIN"}</Text>
+                        </View>
+                      </View>
+                      <TouchableOpacity
+                        style={styles.addTenderHeaderBtn}
+                        onPress={() => setPasswordModalVisible(true)}
+                      >
+                        <Feather name="key" size={13} color={COLORS.textOnPrimary} />
+                        <Text style={styles.addTenderHeaderBtnText}>{"Change PIN"}</Text>
+                      </TouchableOpacity>
+                    </View>
+                  </View>
+
+                  {/* Auto Backup Card (PDF & CSV Only) */}
+                  <View style={[styles.panelCard, SHADOWS.card]}>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 4 }}>
+                      <Feather name="download" size={16} color="#059669" />
+                      <Text style={styles.panelTitle}>{"Auto Backup & Operations Export"}</Text>
+                    </View>
+                    <Text style={[styles.panelSubtitle, { marginBottom: 12 }]}>
+                      {"Download full operations backup in PDF or CSV format (invoices, orders, payments, expenses, tables, menu & GST)."}
+                    </Text>
+                    <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-end', gap: 8 }}>
+                      <TouchableOpacity
+                        style={[styles.exportBtn, { opacity: exportingBackupFormat !== null && exportingBackupFormat !== 'csv' ? 0.6 : 1 }]}
+                        onPress={() => handleExportBackup('csv')}
+                        disabled={exportingBackupFormat !== null || backupEmailSending}
+                      >
+                        {exportingBackupFormat === 'csv' ? (
+                          <ActivityIndicator size="small" color={COLORS.primary} />
+                        ) : (
+                          <Feather name="file-text" size={13} color={COLORS.textPrimary} />
+                        )}
+                        <Text style={styles.exportBtnText}>
+                          {exportingBackupFormat === 'csv' ? 'Exporting...' : 'Export CSV'}
+                        </Text>
+                      </TouchableOpacity>
+
+                      <TouchableOpacity
+                        style={[styles.addTenderHeaderBtn, { opacity: exportingBackupFormat !== null && exportingBackupFormat !== 'pdf' ? 0.6 : 1 }]}
+                        onPress={() => handleExportBackup('pdf')}
+                        disabled={exportingBackupFormat !== null || backupEmailSending}
+                      >
+                        {exportingBackupFormat === 'pdf' ? (
+                          <ActivityIndicator size="small" color={COLORS.textOnPrimary} />
+                        ) : (
+                          <Feather name="download" size={13} color={COLORS.textOnPrimary} />
+                        )}
+                        <Text style={styles.addTenderHeaderBtnText}>
+                          {exportingBackupFormat === 'pdf' ? 'Generating...' : 'Export PDF'}
+                        </Text>
+                      </TouchableOpacity>
+
+                      <TouchableOpacity
+                        style={[
+                          styles.exportBtn,
+                          {
+                            backgroundColor: '#F0FDF4',
+                            borderColor: '#BBF7D0',
+                            opacity: backupEmailSending ? 0.7 : 1,
+                          },
+                        ]}
+                        onPress={handleTriggerDailyBackupEmail}
+                        disabled={backupEmailSending || exportingBackupFormat !== null}
+                      >
+                        {backupEmailSending ? (
+                          <ActivityIndicator size="small" color="#16A34A" />
+                        ) : (
+                          <Feather name="send" size={13} color="#16A34A" />
+                        )}
+                        <Text style={[styles.exportBtnText, { color: '#15803D', fontWeight: '800' }]}>
+                          {backupEmailSending ? 'Sending...' : 'Send Backup Email'}
+                        </Text>
+                      </TouchableOpacity>
+                    </View>
+                  </View>
+
+                  {/* Upgrade Plan & Subscription Card */}
+                  <View style={[styles.panelCard, SHADOWS.card]}>
+                    <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
+                      <View style={{ flex: 1 }}>
+                        <Text style={styles.panelTitle}>{"Upgrade Plan & Subscription"}</Text>
+                        <Text style={[styles.panelSubtitle, { marginTop: 2 }]}>
+                          {"Manage plan tiers, billing duration, and licensing"}
                         </Text>
                       </View>
+                      <Feather name="award" size={18} color={COLORS.primary} />
                     </View>
-                    <Text style={{ fontSize: 12, color: COLORS.textSecondary, marginBottom: 16 }}>
-                      Bank account information for billing, payouts, and payment references.
-                    </Text>
+                    <TouchableOpacity
+                      activeOpacity={0.85}
+                      onPress={() => navigation.navigate('PlanUpgrade')}
+                      style={[styles.addTenderHeaderBtn, { justifyContent: 'center', paddingVertical: 11 }]}
+                    >
+                      <Feather name="zap" size={14} color={COLORS.textOnPrimary} />
+                      <Text style={styles.addTenderHeaderBtnText}>{tr('Upgrade Plan')}</Text>
+                    </TouchableOpacity>
+                  </View>
 
-                    {/* 1. Bank Name */}
-                    <ThemedValidatedInput
-                      label="Bank Name"
-                      value={form.bankName || ''}
-                      onChangeText={(val) => updateField({ bankName: val })}
-                      placeholder="e.g. HDFC Bank, SBI, ICICI"
-                      leftIcon="credit-card"
-                    />
-
-                    {/* 2. Account Holder Name */}
-                    <ThemedValidatedInput
-                      label="Account Holder Name"
-                      value={form.accountHolderName || ''}
-                      onChangeText={(val) => updateField({ accountHolderName: val })}
-                      placeholder="e.g. Rahul Sharma / Business Name"
-                      error={form.accountHolderName && !/^[a-zA-Z\s.]{2,70}$/.test(form.accountHolderName.trim()) ? "Only letters, spaces and dots allowed (2-70 characters)" : null}
-                      isValid={Boolean(form.accountHolderName && /^[a-zA-Z\s.]{2,70}$/.test(form.accountHolderName.trim()))}
-                      leftIcon="user"
-                    />
-
-                    {/* 3. Account Number */}
-                    <ThemedValidatedInput
-                      label="Account Number"
-                      value={form.accountNumber || ''}
-                      onChangeText={(val) => updateField({ accountNumber: val.replace(/\D/g, '').slice(0, 18) })}
-                      keyboardType="numeric"
-                      maxLength={18}
-                      placeholder="e.g. 123456789012"
-                      error={form.accountNumber && !/^\d{9,18}$/.test(form.accountNumber.trim()) ? "Account number must be 9 to 18 numeric digits" : null}
-                      isValid={Boolean(form.accountNumber && /^\d{9,18}$/.test(form.accountNumber.trim()))}
-                      leftIcon="hash"
-                    />
-
-                    {/* 4. IFSC Code */}
-                    <ThemedValidatedInput
-                      label="IFSC Code"
-                      value={form.ifscCode || ''}
-                      onChangeText={(val) => updateField({ ifscCode: val.toUpperCase().trim() })}
-                      autoCapitalize="characters"
-                      maxLength={11}
-                      placeholder="e.g. SBIN0001234"
-                      error={form.ifscCode && !/^[A-Z]{4}0[A-Z0-9]{6}$/.test(form.ifscCode.trim()) ? "Invalid IFSC Code (e.g. SBIN0001234)" : null}
-                      isValid={Boolean(form.ifscCode && /^[A-Z]{4}0[A-Z0-9]{6}$/.test(form.ifscCode.trim()))}
-                      leftIcon="file-text"
-                    />
-
-                    {/* 5. UPI ID / VPA */}
-                    <ThemedValidatedInput
-                      label="UPI ID / VPA"
-                      value={form.upiId || ''}
-                      onChangeText={(val) => updateField({ upiId: val.trim() })}
-                      autoCapitalize="none"
-                      placeholder="e.g. cafe@upi / business@okaxis"
-                      error={form.upiId && !/^[a-zA-Z0-9.\-_]{2,256}@[a-zA-Z]{2,64}$/.test(form.upiId.trim()) ? "Invalid UPI ID / VPA format" : null}
-                      isValid={Boolean(form.upiId && /^[a-zA-Z0-9.\-_]{2,256}@[a-zA-Z]{2,64}$/.test(form.upiId.trim()))}
-                      leftIcon="pocket"
-                    />
-
-                    {/* 6. Bank Registered Phone Number */}
-                    <ThemedValidatedInput
-                      label="Bank Registered Phone Number"
-                      value={form.bankPhoneNumber || ''}
-                      onChangeText={(val) => updateField({ bankPhoneNumber: val.replace(/\D/g, '').slice(0, 10) })}
-                      keyboardType="phone-pad"
-                      maxLength={10}
-                      placeholder="e.g. 9876543210"
-                      error={form.bankPhoneNumber && !/^[6-9]\d{9}$/.test(form.bankPhoneNumber.trim()) ? "Must be a 10-digit mobile number" : null}
-                      isValid={Boolean(form.bankPhoneNumber && /^[6-9]\d{9}$/.test(form.bankPhoneNumber.trim()))}
-                      leftIcon="phone"
-                    />
-
-                    {/* Action Buttons */}
-                    <View style={{ flexDirection: 'row', justifyContent: 'flex-end', gap: 10, marginTop: 8 }}>
-                      <TouchableOpacity
-                        style={{
-                          paddingHorizontal: 16,
-                          paddingVertical: 10,
-                          borderRadius: 8,
-                          borderWidth: 1,
-                          borderColor: '#CBD5E1',
-                          backgroundColor: '#FFFFFF',
-                        }}
-                        onPress={() => {
-                          updateField({
-                            bankName: '',
-                            accountHolderName: '',
-                            accountNumber: '',
-                            ifscCode: '',
-                            upiId: '',
-                            bankPhoneNumber: '',
-                          });
-                          toast.info('Bank details fields reset.');
-                        }}
-                      >
-                        <Text style={{ fontSize: 13, color: '#334155', fontWeight: '600' }}>Reset Section</Text>
-                      </TouchableOpacity>
-
-                      <TouchableOpacity
-                        style={{
-                          paddingHorizontal: 20,
-                          paddingVertical: 10,
-                          borderRadius: 8,
-                          backgroundColor: '#8B4513',
-                        }}
-                        onPress={handleSave}
-                        disabled={saving}
-                      >
-                        <Text style={{ fontSize: 13, color: '#FFFFFF', fontWeight: '700' }}>
-                          {saving ? 'Saving...' : 'Save Changes'}
+                  {/* Bank Details Card (Single User) */}
+                  <View style={[styles.panelCard, SHADOWS.card]}>
+                    <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 }}>
+                      <View style={{ flex: 1 }}>
+                        <Text style={styles.panelTitle}>{"Bank & UPI Details"}</Text>
+                        <Text style={[styles.panelSubtitle, { marginTop: 2 }]}>
+                          {"Used for customer QR payments & settlement records"}
                         </Text>
-                      </TouchableOpacity>
+                      </View>
+                      <Feather name="credit-card" size={18} color={COLORS.primary} />
+                    </View>
+
+                    <View style={styles.inputGroup}>
+                      <Text style={styles.inputLabel}>{"Bank Name"}</Text>
+                      <TextInput
+                        style={styles.textInput}
+                        value={form.bankName || ''}
+                        onChangeText={(val) => updateField({ bankName: val })}
+                        placeholder="e.g. HDFC Bank"
+                        placeholderTextColor={COLORS.textPlaceholder}
+                      />
+                    </View>
+
+                    <View style={styles.inputGroup}>
+                      <Text style={styles.inputLabel}>{"Account Holder Name"}</Text>
+                      <TextInput
+                        style={styles.textInput}
+                        value={form.accountHolderName || ''}
+                        onChangeText={(val) => updateField({ accountHolderName: val })}
+                        placeholder="e.g. Ajalkar Cafe"
+                        placeholderTextColor={COLORS.textPlaceholder}
+                      />
+                    </View>
+
+                    <View style={styles.inputGroup}>
+                      <Text style={styles.inputLabel}>{"Account Number"}</Text>
+                      <TextInput
+                        style={styles.textInput}
+                        value={form.accountNumber || ''}
+                        onChangeText={(val) => updateField({ accountNumber: val })}
+                        placeholder="Enter bank account number"
+                        placeholderTextColor={COLORS.textPlaceholder}
+                        keyboardType="numeric"
+                      />
+                    </View>
+
+                    <View style={{ flexDirection: 'row', gap: 10 }}>
+                      <View style={[styles.inputGroup, { flex: 1 }]}>
+                        <Text style={styles.inputLabel}>{"IFSC Code"}</Text>
+                        <TextInput
+                          style={styles.textInput}
+                          value={form.ifscCode || ''}
+                          onChangeText={(val) => updateField({ ifscCode: val.toUpperCase() })}
+                          placeholder="e.g. HDFC0001234"
+                          placeholderTextColor={COLORS.textPlaceholder}
+                          autoCapitalize="characters"
+                        />
+                      </View>
+                      <View style={[styles.inputGroup, { flex: 1 }]}>
+                        <Text style={styles.inputLabel}>{"UPI ID"}</Text>
+                        <TextInput
+                          style={styles.textInput}
+                          value={form.upiId || ''}
+                          onChangeText={(val) => updateField({ upiId: val })}
+                          placeholder="e.g. cafe@okaxis"
+                          placeholderTextColor={COLORS.textPlaceholder}
+                          autoCapitalize="none"
+                        />
+                      </View>
+                    </View>
+
+                    <View style={styles.inputGroup}>
+                      <Text style={styles.inputLabel}>{"Linked Phone Number"}</Text>
+                      <TextInput
+                        style={styles.textInput}
+                        value={form.bankPhoneNumber || ''}
+                        onChangeText={(val) => updateField({ bankPhoneNumber: val })}
+                        placeholder="e.g. 9876543210"
+                        placeholderTextColor={COLORS.textPlaceholder}
+                        keyboardType="phone-pad"
+                      />
                     </View>
                   </View>
-                )}
-              </View>
-            </View>
-          )}
-
-          {/* ========================================================================= */}
-          {/* UPGRADE PLAN & SUBSCRIPTION TAB (Strictly Single User & Main Branch Admin) */}
-          {/* ========================================================================= */}
-          {activeTab === 'plans' && canAccessPlansAndBank && (
-            <View style={styles.sectionWrap}>
-              {/* 1. Current Active Plan Summary Card */}
-              <View style={[styles.panelCard, styles.planHeroCard, SHADOWS.card]}>
-                <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 10 }}>
-                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-                    <View style={styles.planHeroIconWrap}>
-                      <Feather name="award" size={20} color="#C18553" />
-                    </View>
-                    <View>
-                      <Text style={styles.planHeroTitle}>{currentPlanTier === 'enterprise' ? 'Franchise Enterprise Plan' : currentPlanTier === 'starter' ? 'Cafe Starter Plan' : 'Bistro POS Pro Plan'}</Text>
-                      <Text style={styles.planHeroSubtitle}>{'Valid Till: 31 Dec 2026 • Auto-renews'}</Text>
-                    </View>
-                  </View>
-                  <View style={styles.planActivePill}>
-                    <View style={styles.planActiveDot} />
-                    <Text style={styles.planActiveText}>{'ACTIVE'}</Text>
-                  </View>
-                </View>
-
-                <View style={styles.planHeroDivider} />
-
-                <View style={styles.planHeroStatsRow}>
-                  <View style={styles.planHeroStat}>
-                    <Text style={styles.planHeroStatLabel}>{'Industry Mode'}</Text>
-                    <Text style={styles.planHeroStatVal}>{'Cafe & Bistro'}</Text>
-                  </View>
-                  <View style={styles.planHeroStat}>
-                    <Text style={styles.planHeroStatLabel}>{'Terminals'}</Text>
-                    <Text style={styles.planHeroStatVal}>{currentPlanTier === 'enterprise' ? 'Unlimited' : currentPlanTier === 'starter' ? '1 Terminal' : 'Multi-Terminal'}</Text>
-                  </View>
-                  <View style={styles.planHeroStat}>
-                    <Text style={styles.planHeroStatLabel}>{'Kitchen KOT'}</Text>
-                    <Text style={styles.planHeroStatVal}>{'Enabled'}</Text>
-                  </View>
-                </View>
-
-                <TouchableOpacity
-                  activeOpacity={0.85}
-                  style={{
-                    marginTop: 12,
-                    backgroundColor: '#C18553',
-                    paddingVertical: 10,
-                    borderRadius: 8,
-                    flexDirection: 'row',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    gap: 6,
-                  }}
-                  onPress={() => navigate('PlanUpgrade')}
-                >
-                  <Feather name="zap" size={15} color="#FFFFFF" />
-                  <Text style={{ color: '#FFFFFF', fontSize: 13, fontWeight: '700' }}>
-                    {tr('Renew / Upgrade Plan')}
-                  </Text>
-                </TouchableOpacity>
-              </View>
-
-              {/* 2. Billing Cycle Switcher */}
-              <View style={[styles.panelCard, SHADOWS.card, { paddingVertical: 12 }]}>
-                <View style={styles.planCycleToggleWrap}>
-                  <TouchableOpacity
-                    style={styles.pickerSelector}
-                    onPress={() => setDateFormatModalVisible(true)}
-                  >
-                    <Text style={styles.pickerSelectorText}>
-                      {getDateFormatDisplay(form.dateFormat)}
-                    </Text>
-                    <Feather name="chevron-down" size={16} color={COLORS.textSecondary} />
-                  </TouchableOpacity>
-                </View>
-
-                <View style={styles.inputGroup}>
-                  <Text style={styles.inputLabel}>{"Timezone"}</Text>
-                  <TouchableOpacity
-                    style={styles.pickerSelector}
-                    onPress={() => setTimezoneModalVisible(true)}
-                  >
-                    <Text style={styles.pickerSelectorText}>
-                      {getTimezoneDisplay(form.timezone)}
-                    </Text>
-                    <Feather name="chevron-down" size={16} color={COLORS.textSecondary} />
-                  </TouchableOpacity>
-                </View>
-              </View>
-
-              {/* Terminal PIN Card */}
-              <View style={[styles.panelCard, SHADOWS.card]}>
-                <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <View style={{ flex: 1 }}>
-                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                      <Feather name="lock" size={16} color={COLORS.primary} />
-                      <Text style={styles.panelTitle}>{"Manager Authorization PIN"}</Text>
-                    </View>
-                  </View>
-                  <TouchableOpacity
-                    style={styles.addTenderHeaderBtn}
-                    onPress={() => setPasswordModalVisible(true)}
-                  >
-                    <Feather name="key" size={13} color={COLORS.textOnPrimary} />
-                    <Text style={styles.addTenderHeaderBtnText}>{"Change PIN"}</Text>
-                  </TouchableOpacity>
-                </View>
-              </View>
-
-              {/* Auto Backup Card (PDF & CSV Only) */}
-              <View style={[styles.panelCard, SHADOWS.card]}>
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 4 }}>
-                  <Feather name="download" size={16} color="#059669" />
-                  <Text style={styles.panelTitle}>{"Auto Backup & Operations Export"}</Text>
-                </View>
-                <Text style={[styles.panelSubtitle, { marginBottom: 12 }]}>
-                  {"Download full operations backup in PDF or CSV format (invoices, orders, payments, expenses, tables, menu & GST)."}
-                </Text>
-                <View style={{ flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'flex-end', gap: 8 }}>
-                  <TouchableOpacity
-                    style={[styles.exportBtn, { opacity: exportingBackupFormat !== null && exportingBackupFormat !== 'csv' ? 0.6 : 1 }]}
-                    onPress={() => handleExportBackup('csv')}
-                    disabled={exportingBackupFormat !== null || backupEmailSending}
-                  >
-                    {exportingBackupFormat === 'csv' ? (
-                      <ActivityIndicator size="small" color={COLORS.primary} />
-                    ) : (
-                      <Feather name="file-text" size={13} color={COLORS.textPrimary} />
-                    )}
-                    <Text style={styles.exportBtnText}>
-                      {exportingBackupFormat === 'csv' ? 'Exporting...' : 'Export CSV'}
-                    </Text>
-                  </TouchableOpacity>
-
-                  <TouchableOpacity
-                    style={[styles.addTenderHeaderBtn, { opacity: exportingBackupFormat !== null && exportingBackupFormat !== 'pdf' ? 0.6 : 1 }]}
-                    onPress={() => handleExportBackup('pdf')}
-                    disabled={exportingBackupFormat !== null || backupEmailSending}
-                  >
-                    {exportingBackupFormat === 'pdf' ? (
-                      <ActivityIndicator size="small" color={COLORS.textOnPrimary} />
-                    ) : (
-                      <Feather name="download" size={13} color={COLORS.textOnPrimary} />
-                    )}
-                    <Text style={styles.addTenderHeaderBtnText}>
-                      {exportingBackupFormat === 'pdf' ? 'Generating...' : 'Export PDF'}
-                    </Text>
-                  </TouchableOpacity>
-
-                  <TouchableOpacity
-                    style={[
-                      styles.exportBtn,
-                      {
-                        backgroundColor: '#F0FDF4',
-                        borderColor: '#BBF7D0',
-                        opacity: backupEmailSending ? 0.7 : 1,
-                      },
-                    ]}
-                    onPress={handleTriggerDailyBackupEmail}
-                    disabled={backupEmailSending || exportingBackupFormat !== null}
-                  >
-                    {backupEmailSending ? (
-                      <ActivityIndicator size="small" color="#16A34A" />
-                    ) : (
-                      <Feather name="send" size={13} color="#16A34A" />
-                    )}
-                    <Text style={[styles.exportBtnText, { color: '#15803D', fontWeight: '800' }]}>
-                      {backupEmailSending ? 'Sending...' : 'Send Backup Email'}
-                    </Text>
-                  </TouchableOpacity>
-                </View>
-              </View>
+                </>
+              )}
             </View>
           )}
 
@@ -2047,7 +2026,7 @@ export const SettingsScreen: React.FC = () => {
                     <View key={m.id} style={styles.tenderMethodRow}>
                       <View style={styles.tenderRowLeft}>
                         <View style={[styles.tenderIconBox, { backgroundColor: visual.color + '15' }]}>
-                          <Feather name={visual.icon} size={15} color={visual.color} />
+                          <RupeeAwareIcon name={visual.icon} size={15} color={visual.color} />
                         </View>
                         <View style={{ flex: 1 }}>
                           <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
@@ -2946,13 +2925,14 @@ export const SettingsScreen: React.FC = () => {
           {activeTab === 'tables' && form && (
             <View style={styles.sectionWrap}>
               <View style={[styles.panelCard, SHADOWS.card]}>
-                <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                <View style={styles.tablesHeaderRow}>
                   <View style={{ flex: 1 }}>
                     <Text style={styles.panelTitle}>{"Floor & Table Layout"}</Text>
                     <Text style={styles.panelSubtitle}>{tables.length} tables configured on active floor.</Text>
                   </View>
+
                   <TouchableOpacity
-                    style={styles.addTenderHeaderBtn}
+                    style={[styles.addTenderHeaderBtn, { flexShrink: 0 }]}
                     onPress={() => {
                       setNewTableNumber(`${form?.tablePrefix || 'T'}-${tables.length + 1}`);
                       setAddTableModalVisible(true);
@@ -2961,6 +2941,55 @@ export const SettingsScreen: React.FC = () => {
                     <Feather name="plus" size={13} color={COLORS.textOnPrimary} />
                     <Text style={styles.addTenderHeaderBtnText}>{"Add Table"}</Text>
                   </TouchableOpacity>
+                </View>
+
+                {/* Dedicated Common Table QR Card Row (Proper Mobile Alignment) */}
+                <View style={styles.commonQrBanner}>
+                  <TouchableOpacity
+                    style={styles.tableQrThumbBox}
+                    onPress={() => setCommonQrModalVisible(true)}
+                    activeOpacity={0.75}
+                  >
+                    <Svg width={38} height={38} viewBox={`0 0 ${commonQrThumbPath.viewBoxSize} ${commonQrThumbPath.viewBoxSize}`}>
+                      <Path d={commonQrThumbPath.pathData} fill="#1E140E" />
+                    </Svg>
+                  </TouchableOpacity>
+
+                  <TouchableOpacity
+                    style={{ flex: 1, minWidth: 0 }}
+                    onPress={() => setCommonQrModalVisible(true)}
+                    activeOpacity={0.75}
+                  >
+                    <Text style={styles.commonQrBannerTitle} numberOfLines={1}>{"Common Table QR"}</Text>
+                    <Text style={styles.commonQrBannerSub} numberOfLines={1}>{"Tap to preview or edit QR URL"}</Text>
+                  </TouchableOpacity>
+
+                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+                    <TouchableOpacity
+                      style={styles.qrMiniActionBtn}
+                      onPress={handleDownloadCommonQr}
+                      disabled={qrActionBusy === 'dl'}
+                      accessibilityLabel="Download Common QR"
+                    >
+                      {qrActionBusy === 'dl' ? (
+                        <ActivityIndicator size="small" color={COLORS.primary} />
+                      ) : (
+                        <Feather name="download" size={15} color={COLORS.primary} />
+                      )}
+                    </TouchableOpacity>
+                    <TouchableOpacity
+                      style={styles.qrMiniActionBtn}
+                      onPress={handlePrintCommonQr}
+                      disabled={qrActionBusy === 'print'}
+                      accessibilityLabel="Print Common QR"
+                    >
+                      {qrActionBusy === 'print' ? (
+                        <ActivityIndicator size="small" color={COLORS.primary} />
+                      ) : (
+                        <Feather name="printer" size={15} color={COLORS.primary} />
+                      )}
+                    </TouchableOpacity>
+                  </View>
                 </View>
 
                 <View style={styles.row2}>
@@ -3041,115 +3070,117 @@ export const SettingsScreen: React.FC = () => {
             </View>
           )}
 
-          {/* ========================================================================= */}
-          {/* 7. SECURITY & DATA RESET TAB (Account)                                    */}
-          {/* ========================================================================= */}
-          {activeTab === 'account' && form && (
-            <View style={styles.sectionWrap}>
-              {/* Terminal PIN Card */}
-              <View style={[styles.panelCard, SHADOWS.card]}>
-                <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <View style={{ flex: 1 }}>
-                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                      <Feather name="lock" size={16} color={COLORS.primary} />
-                      <Text style={styles.panelTitle}>{"Manager Authorization PIN"}</Text>
-                    </View>
-                  </View>
-                  <TouchableOpacity
-                    style={styles.addTenderHeaderBtn}
-                    onPress={() => setPasswordModalVisible(true)}
+          {/* TAB: LEGAL & PRIVACY */}
+          {activeTab === 'legal' && (
+            <View style={{ gap: 14 }}>
+              <TwoFactorMobileCard />
+
+              <View
+                style={{
+                  backgroundColor: COLORS.surface,
+                  borderRadius: RADIUS.lg,
+                  padding: SPACING.lg,
+                  borderWidth: 1,
+                  borderColor: COLORS.border,
+                }}
+              >
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+                  <View
+                    style={{
+                      width: 34,
+                      height: 34,
+                      borderRadius: RADIUS.md,
+                      backgroundColor: COLORS.subtle,
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                    }}
                   >
-                    <Feather name="key" size={13} color={COLORS.textOnPrimary} />
-                    <Text style={styles.addTenderHeaderBtnText}>{"Change PIN"}</Text>
-                  </TouchableOpacity>
+                    <Feather name="shield" size={16} color={COLORS.primary} />
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <Text style={{ fontSize: 15, fontWeight: '800', color: COLORS.textPrimary }}>
+                      {"Legal, Privacy & Store Compliance"}
+                    </Text>
+                    <Text style={{ fontSize: 11.5, color: COLORS.textSecondary, marginTop: 2 }}>
+                      {"DPDP Act 2023, Google Play User Data Policy & Apple App Store Privacy"}
+                    </Text>
+                  </View>
+                </View>
+
+                <View style={{ gap: 10, marginTop: 12 }}>
+                  {(
+                    [
+                      ['privacy-policy', 'Privacy Policy', 'Data collected, permissions, retention & security'],
+                      ['terms-and-conditions', 'Terms & Conditions', 'SaaS usage, trial terms, billing & governing law'],
+                      ['subscription-policy', 'Subscription Policy', '28-day trial, GST pricing, renewal & expiry'],
+                      ['refund-policy', 'Refund Policy', 'Refund eligibility, timelines & store billing'],
+                      ['cancellation-policy', 'Cancellation Policy', 'Plan cancellation & stopping future renewals'],
+                    ] as Array<[LegalDocKey, string, string]>
+                  ).map(([docKey, title, desc]) => (
+                    <TouchableOpacity
+                      key={docKey}
+                      onPress={() => {
+                        setLegalModalDoc(docKey);
+                        setLegalModalVisible(true);
+                      }}
+                      style={{
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        padding: 12,
+                        borderRadius: RADIUS.md,
+                        backgroundColor: COLORS.canvas,
+                        borderWidth: 1,
+                        borderColor: COLORS.border,
+                      }}
+                    >
+                      <View style={{ flex: 1, paddingRight: 10 }}>
+                        <Text style={{ fontSize: 13.5, fontWeight: '700', color: COLORS.textPrimary }}>
+                          {title}
+                        </Text>
+                        <Text style={{ fontSize: 11.5, color: COLORS.textSecondary, marginTop: 2 }}>
+                          {desc}
+                        </Text>
+                      </View>
+                      <Feather name="chevron-right" size={18} color={COLORS.primary} />
+                    </TouchableOpacity>
+                  ))}
                 </View>
               </View>
 
-              {/* Backend Server Connection Card */}
-              <View style={[styles.panelCard, SHADOWS.card]}>
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 8 }}>
-                  <Feather name="server" size={17} color={COLORS.primary} />
-                  <Text style={styles.panelTitle}>{"Backend Server Connection"}</Text>
-                </View>
-
-                <View style={{ backgroundColor: COLORS.subtle, padding: SPACING.sm + 2, borderRadius: RADIUS.md, marginVertical: 6 }}>
-                  <Text style={{ fontSize: 11, color: COLORS.textSecondary }}>{"Active Endpoint:"}</Text>
-                  <Text style={{ fontSize: 12, fontWeight: '800', color: COLORS.textPrimary, marginTop: 2 }}>
-                    {activeServerUrl || `http://${serverIpInput}:8080/api`}
+              <View
+                style={{
+                  backgroundColor: COLORS.errorBg,
+                  borderRadius: RADIUS.lg,
+                  padding: SPACING.lg,
+                  borderWidth: 1,
+                  borderColor: '#F5C2C0',
+                }}
+              >
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 6 }}>
+                  <Feather name="trash-2" size={16} color={COLORS.error} />
+                  <Text style={{ fontSize: 14, fontWeight: '800', color: COLORS.error }}>
+                    {"Account & Data Deletion"}
                   </Text>
                 </View>
-
-                <ThemedValidatedInput
-                  label="Billing Computer WiFi IP"
-                  value={serverIpInput}
-                  onChangeText={setServerIpInput}
-                  placeholder="192.168.1.55"
-                  keyboardType="numeric"
-                  autoCapitalize="none"
-                  error={serverIpInput && !isValidIpOrHost(serverIpInput) ? "Enter a valid ip address" : null}
-                  isValid={Boolean(serverIpInput && isValidIpOrHost(serverIpInput))}
-                  leftIcon="server"
-                  containerStyle={{ marginTop: 8 }}
-                />
-
+                <Text style={{ fontSize: 12, lineHeight: 17, color: COLORS.textSecondary, marginBottom: 12 }}>
+                  {"Permanently anonymize your personal account profile and revoke active login sessions. Statutory GST bills and tax invoices are preserved as required under Indian tax law."}
+                </Text>
                 <TouchableOpacity
+                  onPress={() => {
+                    setLegalModalDoc('account-deletion');
+                    setLegalModalVisible(true);
+                  }}
                   style={{
-                    flexDirection: 'row',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    gap: 6,
-                    backgroundColor: COLORS.primary,
+                    backgroundColor: COLORS.error,
                     paddingVertical: 11,
                     borderRadius: RADIUS.md,
-                    marginTop: 8,
+                    alignItems: 'center',
                   }}
-                  onPress={handleSaveServerIp}
-                  disabled={testingServer}
                 >
-                  {testingServer ? (
-                    <ActivityIndicator size="small" color={COLORS.textOnPrimary} />
-                  ) : (
-                    <>
-                      <Feather name="check-circle" size={15} color={COLORS.textOnPrimary} />
-                      <Text style={{ fontSize: 12, fontWeight: '800', color: COLORS.textOnPrimary }}>{"Connect & Save IP"}</Text>
-                    </>
-                  )}
-                </TouchableOpacity>
-              </View>
-
-              {/* Offline Backup Card */}
-              <View style={[styles.panelCard, SHADOWS.card]}>
-                <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <View style={{ flex: 1, paddingRight: 8 }}>
-                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                      <Feather name="download" size={16} color="#059669" />
-                      <Text style={styles.panelTitle}>{"Export Configuration Backup"}</Text>
-                    </View>
-                  </View>
-                  <TouchableOpacity
-                    style={styles.exportBtn}
-                    onPress={handleExportBackup}
-                  >
-                    <Feather name="share-2" size={13} color={COLORS.textPrimary} />
-                    <Text style={styles.exportBtnText}>{"Export"}</Text>
-                  </TouchableOpacity>
-                </View>
-              </View>
-
-              {/* Danger Zone: Factory Reset */}
-              <View style={[styles.panelCard, { borderColor: '#FCA5A5', backgroundColor: '#FEF2F2' }]}>
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 4 }}>
-                  <Feather name="alert-triangle" size={17} color="#DC2626" />
-                  <Text style={[styles.panelTitle, { color: '#991B1B' }]}>{"Danger Zone: Factory Reset"}</Text>
-                </View>
-                <Text style={[styles.panelSubtitle, { color: '#B91C1C' }]}>{"Restores initial default settings and resets demo data. This action cannot be undone."}</Text>
-
-                <TouchableOpacity
-                  style={styles.dangerResetBtn}
-                  onPress={() => setResetModalVisible(true)}
-                >
-                  <Feather name="rotate-ccw" size={14} color="#FFFFFF" />
-                  <Text style={styles.dangerResetBtnText}>{"Reset Cafe System to Defaults"}</Text>
+                  <Text style={{ color: '#FFFFFF', fontSize: 13, fontWeight: '700' }}>
+                    {"Open Account Deletion Form"}
+                  </Text>
                 </TouchableOpacity>
               </View>
             </View>
@@ -3353,51 +3384,6 @@ export const SettingsScreen: React.FC = () => {
         </View>
       </Modal>
 
-      {/* Base Currency Modal */}
-      <Modal
-        visible={currencyModalVisible}
-        transparent
-        animationType="slide"
-        onRequestClose={() => setCurrencyModalVisible(false)}
-      >
-        <View style={styles.modalOverlay}>
-          <View style={[styles.modalCard, { maxHeight: '60%' }]}>
-            <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>{"Select Base Currency"}</Text>
-              <TouchableOpacity onPress={() => setCurrencyModalVisible(false)}>
-                <Feather name="x" size={18} color={COLORS.textSecondary} />
-              </TouchableOpacity>
-            </View>
-
-            <ScrollView style={{ marginTop: 8 }}>
-              {[
-                { key: 'INR (₹)', label: 'Indian Rupee (₹)', symbol: '₹' },
-                { key: 'USD ($)', label: 'US Dollar ($)', symbol: '$' },
-                { key: 'EUR (€)', label: 'Euro (€)', symbol: '€' },
-                { key: 'AED (د.إ)', label: 'UAE Dirham (AED)', symbol: 'AED' },
-              ].map((cur) => {
-                const isSelected = (form?.currency || 'INR (₹)').includes(cur.symbol);
-                return (
-                  <TouchableOpacity
-                    key={cur.key}
-                    style={styles.stateItemRow}
-                    onPress={() => {
-                      updateField({ currency: cur.key });
-                      setCurrencyModalVisible(false);
-                    }}
-                  >
-                    <Text style={[styles.stateItemName, isSelected && { color: COLORS.primary }]}>
-                      {cur.label}
-                    </Text>
-                    {isSelected && <Feather name="check" size={16} color={COLORS.primary} />}
-                  </TouchableOpacity>
-                );
-              })}
-            </ScrollView>
-          </View>
-        </View>
-      </Modal>
-
       {/* Standard Date & Timestamp Modal */}
       <Modal
         visible={dateFormatModalVisible}
@@ -3567,6 +3553,105 @@ export const SettingsScreen: React.FC = () => {
         </View>
       </Modal>
 
+      {/* Common Table QR Preview & URL Settings Modal */}
+      <Modal
+        visible={commonQrModalVisible}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setCommonQrModalVisible(false)}
+      >
+        <View style={styles.modalOverlay}>
+          <View style={[styles.modalCard, { alignItems: 'center', width: '100%', maxWidth: 390, alignSelf: 'center' }]}>
+            <View style={[styles.modalHeader, { width: '100%' }]}>
+              <Text style={styles.modalTitle}>{"Common Table QR"}</Text>
+              <TouchableOpacity onPress={() => setCommonQrModalVisible(false)} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+                <Feather name="x" size={18} color={COLORS.textSecondary} />
+              </TouchableOpacity>
+            </View>
+
+            <View style={styles.qrPreviewBrandRow}>
+              {qrBrandInfo.logo ? (
+                <Image source={{ uri: qrBrandInfo.logo }} style={styles.qrPreviewLogo} />
+              ) : (
+                <View style={styles.qrPreviewLogoFallback}>
+                  <Text style={styles.qrPreviewLogoFallbackText}>
+                    {(qrBrandInfo.cafeName || 'C').charAt(0).toUpperCase()}
+                  </Text>
+                </View>
+              )}
+              <View style={{ flex: 1, minWidth: 0 }}>
+                <Text style={styles.qrPreviewCafeName} numberOfLines={1}>{qrBrandInfo.cafeName}</Text>
+                {qrBrandInfo.branchName ? (
+                  <Text style={styles.qrPreviewBranchName} numberOfLines={1}>{qrBrandInfo.branchName}</Text>
+                ) : null}
+              </View>
+            </View>
+
+            <View style={styles.qrPreviewFrame}>
+              <Svg width={180} height={180} viewBox={`0 0 ${commonQrModalPath.viewBoxSize} ${commonQrModalPath.viewBoxSize}`}>
+                <Path d={commonQrModalPath.pathData} fill="#1E140E" />
+              </Svg>
+            </View>
+
+            <Text style={styles.qrPreviewSub}>
+              {"All Tables • Customers choose their table & order"}
+            </Text>
+
+            <View style={{ width: '100%', marginTop: 12 }}>
+              <Text style={styles.inputLabel}>{"Customer QR Web Base URL"}</Text>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                <TextInput
+                  style={[styles.textInput, { flex: 1 }]}
+                  value={qrBaseUrl}
+                  onChangeText={setQrBaseUrl}
+                  placeholder="http://192.168.1.79:5173"
+                  placeholderTextColor={COLORS.textPlaceholder}
+                  autoCapitalize="none"
+                  autoCorrect={false}
+                />
+                <TouchableOpacity
+                  style={styles.qrUrlSaveBtn}
+                  onPress={handleSaveQrBaseUrl}
+                >
+                  <Text style={styles.qrUrlSaveBtnText}>{"Save"}</Text>
+                </TouchableOpacity>
+              </View>
+            </View>
+
+            <View style={[styles.modalBtnRow, { width: '100%', marginTop: 14 }]}>
+              <TouchableOpacity
+                style={[styles.modalCancelBtn, { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 }]}
+                onPress={handleDownloadCommonQr}
+                disabled={qrActionBusy === 'dl'}
+              >
+                {qrActionBusy === 'dl' ? (
+                  <ActivityIndicator size="small" color={COLORS.primary} />
+                ) : (
+                  <>
+                    <Feather name="download" size={14} color={COLORS.primary} />
+                    <Text style={[styles.modalCancelText, { color: COLORS.primary }]}>{"Download"}</Text>
+                  </>
+                )}
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.modalConfirmBtn, { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6 }]}
+                onPress={handlePrintCommonQr}
+                disabled={qrActionBusy === 'print'}
+              >
+                {qrActionBusy === 'print' ? (
+                  <ActivityIndicator size="small" color={COLORS.textOnPrimary} />
+                ) : (
+                  <>
+                    <Feather name="printer" size={14} color={COLORS.textOnPrimary} />
+                    <Text style={styles.modalConfirmText}>{"Print QR"}</Text>
+                  </>
+                )}
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
+
       {/* Mobile Bluetooth Thermal Printer Modal - Exclusively Configured in Settings */}
       <BluetoothPrinterModal
         visible={btModalVisible}
@@ -3583,6 +3668,18 @@ export const SettingsScreen: React.FC = () => {
           setConnectedBtDevice(dev);
           await thermalPrinterManager.setBluetoothDevice(dev);
           setPrinterConfig(thermalPrinterManager.getConfig());
+        }}
+      />
+
+      <LegalPolicyModal
+        visible={legalModalVisible}
+        initialDoc={legalModalDoc}
+        onClose={() => setLegalModalVisible(false)}
+        isAuthenticated
+        userEmail={(user as any)?.email || user?.username || ''}
+        userRole={user?.role || ''}
+        onAccountDeleted={async () => {
+          await logout();
         }}
       />
     </View>
@@ -4752,5 +4849,118 @@ const styles = StyleSheet.create({
     color: COLORS.textSecondary,
     marginTop: 2,
     lineHeight: 15,
+  },
+  qrUrlSaveBtn: {
+    backgroundColor: COLORS.primary,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderRadius: RADIUS.md,
+  },
+  qrUrlSaveBtnText: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: COLORS.textOnPrimary,
+  },
+  tableQrThumbBox: {
+    width: 48,
+    height: 48,
+    borderRadius: RADIUS.md,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#E5D4C3',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  tablesHeaderRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    gap: 10,
+  },
+  commonQrBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    marginTop: 12,
+    marginBottom: 4,
+    padding: 10,
+    borderRadius: RADIUS.md,
+    backgroundColor: '#FFFBF7',
+    borderWidth: 1,
+    borderColor: '#E5D4C3',
+  },
+  commonQrBannerTitle: {
+    fontSize: 13,
+    fontWeight: '800',
+    color: COLORS.textPrimary,
+  },
+  commonQrBannerSub: {
+    fontSize: 11,
+    fontWeight: '500',
+    color: COLORS.textSecondary,
+    marginTop: 1,
+  },
+  qrMiniActionBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 8,
+    backgroundColor: COLORS.subtle,
+    borderWidth: 1,
+    borderColor: COLORS.borderSubtle,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  qrPreviewBrandRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    width: '100%',
+    marginTop: 8,
+    marginBottom: 12,
+    padding: 10,
+    borderRadius: RADIUS.md,
+    backgroundColor: COLORS.subtle,
+  },
+  qrPreviewLogo: {
+    width: 38,
+    height: 38,
+    borderRadius: 8,
+    backgroundColor: '#FFFFFF',
+  },
+  qrPreviewLogoFallback: {
+    width: 38,
+    height: 38,
+    borderRadius: 8,
+    backgroundColor: COLORS.primary,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  qrPreviewLogoFallbackText: {
+    fontSize: 16,
+    fontWeight: '800',
+    color: '#FFFFFF',
+  },
+  qrPreviewCafeName: {
+    fontSize: 14,
+    fontWeight: '800',
+    color: COLORS.textPrimary,
+  },
+  qrPreviewBranchName: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: COLORS.textSecondary,
+  },
+  qrPreviewFrame: {
+    padding: 14,
+    backgroundColor: '#FFFFFF',
+    borderRadius: RADIUS.lg,
+    borderWidth: 1,
+    borderColor: '#E5D4C3',
+  },
+  qrPreviewSub: {
+    marginTop: 10,
+    fontSize: 12,
+    fontWeight: '600',
+    color: COLORS.textSecondary,
   },
 });

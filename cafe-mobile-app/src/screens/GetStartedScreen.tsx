@@ -18,6 +18,7 @@ import { useAuth } from '../context/AuthContext';
 import { ThemedValidatedInput } from '../components/ThemedValidatedInput';
 import { isValidPhone, isValidEmail, isValidGstin } from '../utils/validation';
 import { useCafeLanguage } from '../utils/useCafeLanguage';
+import { LegalPolicyModal, LegalDocKey } from '../components/LegalPolicyModal';
 
 export type IndustryCode = 'HOTEL' | 'MESS' | 'CAFE';
 
@@ -330,6 +331,9 @@ export const GetStartedScreen: React.FC<GetStartedScreenProps> = ({ onNavigateTo
   const [confirmPassword, setConfirmPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
+  const [acceptedTermsPrivacy, setAcceptedTermsPrivacy] = useState(false);
+  const [legalModalVisible, setLegalModalVisible] = useState(false);
+  const [legalModalDoc, setLegalModalDoc] = useState<LegalDocKey>('terms-and-conditions');
 
   // Step 3: Plan selection
   const [billingCycle, setBillingCycle] = useState<'MONTHLY' | 'ANNUAL'>('MONTHLY');
@@ -402,6 +406,10 @@ export const GetStartedScreen: React.FC<GetStartedScreenProps> = ({ onNavigateTo
       toast.warning('Passwords do not match. Please verify confirmation.');
       return;
     }
+    if (!acceptedTermsPrivacy) {
+      toast.warning('Please accept the Terms & Conditions and Privacy Policy to continue.');
+      return;
+    }
 
     // Adapt selected plan for the chosen industry
     if (selectedIndustry === 'CAFE' && !selectedPlanId.startsWith('cafe_')) {
@@ -426,6 +434,11 @@ export const GetStartedScreen: React.FC<GetStartedScreenProps> = ({ onNavigateTo
    * Step 4: Submit & Launch
    * ----------------------------------------------------------------------- */
   const handleFinalSubmit = async () => {
+    if (!acceptedTermsPrivacy) {
+      toast.warning('Please accept the Terms & Conditions and Privacy Policy before completing registration.');
+      setCurrentStep(2);
+      return;
+    }
     setSubmitting(true);
     try {
       const payload: OnboardingPayload = {
@@ -443,6 +456,10 @@ export const GetStartedScreen: React.FC<GetStartedScreenProps> = ({ onNavigateTo
         planId: selectedPlanId,
         billingCycle,
         adminPassword,
+        termsAccepted: true,
+        privacyAccepted: true,
+        legalVersion: '1.0',
+        consentSource: 'MOBILE',
       };
 
       const res = await onboardingService.completeOnboarding(payload);
@@ -1001,6 +1018,68 @@ export const GetStartedScreen: React.FC<GetStartedScreenProps> = ({ onNavigateTo
                 }
               />
 
+              {/* Mandatory Legal Consent Checkbox */}
+              <View
+                style={{
+                  marginTop: 12,
+                  marginBottom: 8,
+                  padding: 12,
+                  borderRadius: 10,
+                  backgroundColor: acceptedTermsPrivacy ? '#EDF5EE' : '#FAF0E4',
+                  borderWidth: 1,
+                  borderColor: acceptedTermsPrivacy ? '#B7DFBF' : '#EEDFCF',
+                }}
+              >
+                <TouchableOpacity
+                  style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 10 }}
+                  onPress={() => setAcceptedTermsPrivacy(!acceptedTermsPrivacy)}
+                  activeOpacity={0.75}
+                >
+                  <Feather
+                    name={acceptedTermsPrivacy ? 'check-square' : 'square'}
+                    size={19}
+                    color={acceptedTermsPrivacy ? COLORS.success : COLORS.primary}
+                    style={{ marginTop: 1 }}
+                  />
+                  <Text style={{ flex: 1, fontSize: 12, lineHeight: 18, color: COLORS.textPrimary }}>
+                    I confirm I have read and agree to the Aajaika Cafe Terms & Conditions, Privacy
+                    Policy, and 28-Day Free Trial / Subscription Policy. (Required)
+                  </Text>
+                </TouchableOpacity>
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 14, marginTop: 8, paddingLeft: 29 }}>
+                  <TouchableOpacity
+                    onPress={() => {
+                      setLegalModalDoc('terms-and-conditions');
+                      setLegalModalVisible(true);
+                    }}
+                  >
+                    <Text style={{ fontSize: 11.5, fontWeight: '700', color: COLORS.primary, textDecorationLine: 'underline' }}>
+                      Read Terms & Conditions
+                    </Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    onPress={() => {
+                      setLegalModalDoc('privacy-policy');
+                      setLegalModalVisible(true);
+                    }}
+                  >
+                    <Text style={{ fontSize: 11.5, fontWeight: '700', color: COLORS.primary, textDecorationLine: 'underline' }}>
+                      Read Privacy Policy
+                    </Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    onPress={() => {
+                      setLegalModalDoc('subscription-policy');
+                      setLegalModalVisible(true);
+                    }}
+                  >
+                    <Text style={{ fontSize: 11.5, fontWeight: '700', color: COLORS.primary, textDecorationLine: 'underline' }}>
+                      Subscription Policy
+                    </Text>
+                  </TouchableOpacity>
+                </View>
+              </View>
+
               {/* Action Buttons */}
               <View style={styles.btnRow}>
                 <TouchableOpacity
@@ -1161,6 +1240,68 @@ export const GetStartedScreen: React.FC<GetStartedScreenProps> = ({ onNavigateTo
                 })}
               </View>
 
+              {/* Mandatory Legal Consent Checkbox */}
+              <View
+                style={{
+                  marginTop: 12,
+                  marginBottom: 8,
+                  padding: 12,
+                  borderRadius: 10,
+                  backgroundColor: acceptedTermsPrivacy ? '#EDF5EE' : '#FAF0E4',
+                  borderWidth: 1,
+                  borderColor: acceptedTermsPrivacy ? '#B7DFBF' : '#EEDFCF',
+                }}
+              >
+                <TouchableOpacity
+                  style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 10 }}
+                  onPress={() => setAcceptedTermsPrivacy(!acceptedTermsPrivacy)}
+                  activeOpacity={0.75}
+                >
+                  <Feather
+                    name={acceptedTermsPrivacy ? 'check-square' : 'square'}
+                    size={19}
+                    color={acceptedTermsPrivacy ? COLORS.success : COLORS.primary}
+                    style={{ marginTop: 1 }}
+                  />
+                  <Text style={{ flex: 1, fontSize: 12, lineHeight: 18, color: COLORS.textPrimary }}>
+                    I confirm I have read and agree to the Aajaika Cafe Terms & Conditions, Privacy
+                    Policy, and 28-Day Free Trial / Subscription Policy. (Required)
+                  </Text>
+                </TouchableOpacity>
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 14, marginTop: 8, paddingLeft: 29 }}>
+                  <TouchableOpacity
+                    onPress={() => {
+                      setLegalModalDoc('terms-and-conditions');
+                      setLegalModalVisible(true);
+                    }}
+                  >
+                    <Text style={{ fontSize: 11.5, fontWeight: '700', color: COLORS.primary, textDecorationLine: 'underline' }}>
+                      Read Terms & Conditions
+                    </Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    onPress={() => {
+                      setLegalModalDoc('privacy-policy');
+                      setLegalModalVisible(true);
+                    }}
+                  >
+                    <Text style={{ fontSize: 11.5, fontWeight: '700', color: COLORS.primary, textDecorationLine: 'underline' }}>
+                      Read Privacy Policy
+                    </Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    onPress={() => {
+                      setLegalModalDoc('subscription-policy');
+                      setLegalModalVisible(true);
+                    }}
+                  >
+                    <Text style={{ fontSize: 11.5, fontWeight: '700', color: COLORS.primary, textDecorationLine: 'underline' }}>
+                      Subscription Policy
+                    </Text>
+                  </TouchableOpacity>
+                </View>
+              </View>
+
               {/* Action Buttons */}
               <View style={styles.btnRow}>
                 <TouchableOpacity
@@ -1283,6 +1424,68 @@ export const GetStartedScreen: React.FC<GetStartedScreenProps> = ({ onNavigateTo
                 </View>
               </View>
 
+              {/* Mandatory Legal Consent Checkbox */}
+              <View
+                style={{
+                  marginTop: 12,
+                  marginBottom: 8,
+                  padding: 12,
+                  borderRadius: 10,
+                  backgroundColor: acceptedTermsPrivacy ? '#EDF5EE' : '#FAF0E4',
+                  borderWidth: 1,
+                  borderColor: acceptedTermsPrivacy ? '#B7DFBF' : '#EEDFCF',
+                }}
+              >
+                <TouchableOpacity
+                  style={{ flexDirection: 'row', alignItems: 'flex-start', gap: 10 }}
+                  onPress={() => setAcceptedTermsPrivacy(!acceptedTermsPrivacy)}
+                  activeOpacity={0.75}
+                >
+                  <Feather
+                    name={acceptedTermsPrivacy ? 'check-square' : 'square'}
+                    size={19}
+                    color={acceptedTermsPrivacy ? COLORS.success : COLORS.primary}
+                    style={{ marginTop: 1 }}
+                  />
+                  <Text style={{ flex: 1, fontSize: 12, lineHeight: 18, color: COLORS.textPrimary }}>
+                    I confirm I have read and agree to the Aajaika Cafe Terms & Conditions, Privacy
+                    Policy, and 28-Day Free Trial / Subscription Policy. (Required)
+                  </Text>
+                </TouchableOpacity>
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 14, marginTop: 8, paddingLeft: 29 }}>
+                  <TouchableOpacity
+                    onPress={() => {
+                      setLegalModalDoc('terms-and-conditions');
+                      setLegalModalVisible(true);
+                    }}
+                  >
+                    <Text style={{ fontSize: 11.5, fontWeight: '700', color: COLORS.primary, textDecorationLine: 'underline' }}>
+                      Read Terms & Conditions
+                    </Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    onPress={() => {
+                      setLegalModalDoc('privacy-policy');
+                      setLegalModalVisible(true);
+                    }}
+                  >
+                    <Text style={{ fontSize: 11.5, fontWeight: '700', color: COLORS.primary, textDecorationLine: 'underline' }}>
+                      Read Privacy Policy
+                    </Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity
+                    onPress={() => {
+                      setLegalModalDoc('subscription-policy');
+                      setLegalModalVisible(true);
+                    }}
+                  >
+                    <Text style={{ fontSize: 11.5, fontWeight: '700', color: COLORS.primary, textDecorationLine: 'underline' }}>
+                      Subscription Policy
+                    </Text>
+                  </TouchableOpacity>
+                </View>
+              </View>
+
               {/* Action Buttons */}
               <View style={styles.btnRow}>
                 <TouchableOpacity
@@ -1317,6 +1520,12 @@ export const GetStartedScreen: React.FC<GetStartedScreenProps> = ({ onNavigateTo
           )}
         </GsapScreenWrapper>
       </ScrollView>
+
+      <LegalPolicyModal
+        visible={legalModalVisible}
+        initialDoc={legalModalDoc}
+        onClose={() => setLegalModalVisible(false)}
+      />
     </View>
   );
 };

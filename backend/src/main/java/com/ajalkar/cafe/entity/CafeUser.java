@@ -79,4 +79,16 @@ public class CafeUser {
 
     @Column(name = "updated_by")
     private Long updatedBy;
+
+    @Column(name = "terms_accepted")
+    private Boolean termsAccepted;
+
+    @Column(name = "privacy_accepted")
+    private Boolean privacyAccepted;
+
+    @Column(name = "terms_accepted_at_utc")
+    private LocalDateTime termsAcceptedAtUtc;
+
+    @Column(name = "legal_version", length = 30)
+    private String legalVersion;
 }

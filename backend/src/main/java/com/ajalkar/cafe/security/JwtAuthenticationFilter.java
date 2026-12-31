@@ -80,28 +80,42 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
                             return;
                         }
                     }
-                    if (businessId != null) {
-                        var obiz = businessRepository.findById(businessId);
-                        if (obiz.isPresent() && ("INACTIVE".equalsIgnoreCase(obiz.get().getStatus())
-                                || "SUSPENDED".equalsIgnoreCase(obiz.get().getStatus())
-                                || "ARCHIVED".equalsIgnoreCase(obiz.get().getStatus()))) {
-                            response.setStatus(HttpServletResponse.SC_FORBIDDEN);
-                            response.setContentType("application/json;charset=UTF-8");
-                            response.getWriter().write("{\"status\":403,\"error\":\"BUSINESS_DEACTIVATED\",\"message\":\"Business account '" + obiz.get().getBusinessName() + "' has been deactivated by administration. Session terminated.\"}");
-                            return;
-                        }
+                    com.ajalkar.cafe.entity.CafeBusiness bizEntity = businessId != null
+                            ? businessRepository.findById(businessId).orElse(null)
+                            : null;
+                    if (bizEntity != null && ("INACTIVE".equalsIgnoreCase(bizEntity.getStatus())
+                            || "SUSPENDED".equalsIgnoreCase(bizEntity.getStatus())
+                            || "ARCHIVED".equalsIgnoreCase(bizEntity.getStatus()))) {
+                        response.setStatus(HttpServletResponse.SC_FORBIDDEN);
+                        response.setContentType("application/json;charset=UTF-8");
+                        response.getWriter().write("{\"status\":403,\"error\":\"BUSINESS_DEACTIVATED\",\"message\":\"Business account '" + bizEntity.getBusinessName() + "' has been deactivated by administration. Session terminated.\"}");
+                        return;
                     }
-                    if (branchId != null
-                            && !"ROLE_ADMIN".equalsIgnoreCase(role)
-                            && !"ROLE_OWNER".equalsIgnoreCase(role)
-                            && !"ROLE_ADMIN_OWNER".equalsIgnoreCase(role)) {
-                        java.util.Optional<com.ajalkar.cafe.entity.CafeBranch> ob = branchRepository.findById(branchId);
-                        if (ob.isPresent() && ("INACTIVE".equalsIgnoreCase(ob.get().getStatus())
-                                || "SUSPENDED".equalsIgnoreCase(ob.get().getStatus()))) {
-                            log.warn("Blocked request for deactivated branch ID {} (user: {})", branchId, username);
+                    String rawRoleUpper = role.startsWith("ROLE_") ? role.substring(5).toUpperCase() : role.toUpperCase();
+                    boolean isMultiBiz = bizEntity != null && "MULTIPLE".equalsIgnoreCase(bizEntity.getBusinessType());
+                    boolean isBranchScoped = "BRANCH".equalsIgnoreCase(userScope)
+                            || rawRoleUpper.contains("BRANCH") || rawRoleUpper.contains("STAFF")
+                            || rawRoleUpper.contains("MANAGER") || rawRoleUpper.contains("CASHIER")
+                            || rawRoleUpper.contains("WAITER") || rawRoleUpper.contains("KITCHEN")
+                            || rawRoleUpper.contains("SINGLE") || rawRoleUpper.contains("CAFE_ADMIN")
+                            || "USER".equals(rawRoleUpper);
+                    boolean isCentralMultiOwner = isMultiBiz && !isBranchScoped
+                            && ("ADMIN".equals(rawRoleUpper) || "OWNER".equals(rawRoleUpper)
+                            || "ADMIN_OWNER".equals(rawRoleUpper) || "BUSINESS_OWNER".equals(rawRoleUpper));
+
+                    if (!isCentralMultiOwner) {
+                        java.util.Optional<com.ajalkar.cafe.entity.CafeBranch> branchOpt = java.util.Optional.empty();
+                        if (branchId != null) {
+                            branchOpt = branchRepository.findById(branchId);
+                        } else if (bizEntity != null && "SINGLE".equalsIgnoreCase(bizEntity.getBusinessType())) {
+                            branchOpt = branchRepository.findByBusinessId(bizEntity.getId()).stream().findFirst();
+                        }
+                        if (branchOpt.isPresent() && ("INACTIVE".equalsIgnoreCase(branchOpt.get().getStatus())
+                                || "SUSPENDED".equalsIgnoreCase(branchOpt.get().getStatus()))) {
+                            log.warn("Blocked request for {} branch ID {} (user: {})", branchOpt.get().getStatus(), branchOpt.get().getId(), username);
                             response.setStatus(HttpServletResponse.SC_FORBIDDEN);
                             response.setContentType("application/json;charset=UTF-8");
-                            response.getWriter().write("{\"status\":403,\"error\":\"BRANCH_DEACTIVATED\",\"message\":\"Branch outlet '" + ob.get().getBranchName() + "' has been deactivated by administration. Session terminated.\"}");
+                            response.getWriter().write("{\"status\":403,\"error\":\"BRANCH_DEACTIVATED\",\"message\":\"Branch outlet '" + branchOpt.get().getBranchName() + "' has been " + branchOpt.get().getStatus().toLowerCase() + " by administration. Session terminated.\"}");
                             return;
                         }
                     }

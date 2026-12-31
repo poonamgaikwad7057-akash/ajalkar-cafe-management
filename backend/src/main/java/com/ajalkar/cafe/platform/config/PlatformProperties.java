@@ -22,8 +22,11 @@ public class PlatformProperties {
 
     @Data
     public static class RazorpayConfig {
+        private boolean enabled = true;
+        private String mode = "TEST";
         private String keyId = "";
         private String keySecret = "";
         private String webhookSecret = "";
+        private String apiBaseUrl = "https://api.razorpay.com/v1";
     }
 }

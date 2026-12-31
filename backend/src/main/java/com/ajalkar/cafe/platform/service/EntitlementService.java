@@ -64,12 +64,19 @@ public class EntitlementService {
             }
         }
 
-        Subscription sub = null;
-        if (effBranchId != null && cafeProduct != null) {
-            sub = subscriptionRepository.findByBranchIdOrderByCreatedAtDesc(effBranchId).stream()
-                    .filter(s -> cafeProduct.getId().equals(s.getProductId()))
-                    .findFirst().orElse(null);
-        }
+        // Resolve entitlement at the Business (Admin Owner) level so all sub-branches share the single business plan/trial.
+        List<Subscription> bizSubs = cafeProduct != null
+                ? subscriptionRepository.findByBusinessIdOrderByCreatedAtDesc(businessId).stream()
+                        .filter(s -> cafeProduct.getId().equals(s.getProductId()))
+                        .toList()
+                : subscriptionRepository.findByBusinessIdOrderByCreatedAtDesc(businessId);
+        Subscription sub = bizSubs.stream()
+                .filter(s -> "ACTIVE".equalsIgnoreCase(s.getStatus()))
+                .findFirst()
+                .or(() -> bizSubs.stream().filter(s -> "TRIAL".equalsIgnoreCase(s.getStatus())).findFirst())
+                .or(() -> bizSubs.stream().filter(s -> "PENDING".equalsIgnoreCase(s.getStatus())).findFirst())
+                .or(() -> bizSubs.stream().findFirst())
+                .orElse(null);
 
         LocalDateTime nowUtc = LocalDateTime.now(ZoneOffset.UTC);
         int graceDays = getGracePeriodDays();
@@ -106,7 +113,7 @@ public class EntitlementService {
         } else if (!"ACTIVE".equalsIgnoreCase(prodStatus)) {
             blockReason = "Cafe product is " + prodStatus;
         } else if (!subActive) {
-            blockReason = "Branch subscription is " + subStatus + ". Please renew to continue.";
+            blockReason = "Business subscription is " + subStatus + ". Please renew to continue.";
         }
 
         Map<String, List<String>> modulePerms = computeModulePermissions(cafeProduct, plan, effBranchId, userId);

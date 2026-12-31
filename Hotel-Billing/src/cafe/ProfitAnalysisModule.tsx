@@ -5,7 +5,6 @@ import { useAuth } from '../context/AuthContext';
 import { getActiveBusinessId } from '../services/cafeService';
 import {
   PieChart,
-  DollarSign,
   TrendingUp,
   Percent,
   ShoppingCart,

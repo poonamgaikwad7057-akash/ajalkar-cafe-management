@@ -1018,12 +1018,6 @@ export const CafeDashboard: React.FC = () => {
           interactive
           onClick={() => setIsShiftReportOpen(true)}
           title="Click to inspect day-end Z-Report settlement"
-          footer={
-            <span style={{ marginLeft: 'auto', display: 'inline-flex', alignItems: 'center', gap: '4px', color: '#C18553', fontWeight: 650 }}>
-              <span>{dict.dashboard.viewZReport || 'View Z-Report'}</span>
-              <ArrowRight size={12} />
-            </span>
-          }
         />
 
         {/* KPI 2: Today's Orders */}
@@ -1035,12 +1029,6 @@ export const CafeDashboard: React.FC = () => {
           interactive
           onClick={() => navigate('/cafe/pos')}
           title="Click to launch Live POS"
-          footer={
-            <span style={{ marginLeft: 'auto', display: 'inline-flex', alignItems: 'center', gap: '4px', color: '#059669', fontWeight: 650 }}>
-              <span>{dict.dashboard.openLivePosBtn || 'Open POS'}</span>
-              <ArrowRight size={12} />
-            </span>
-          }
         />
 
         {/* KPI 3: Average Bill Value */}
@@ -1060,12 +1048,6 @@ export const CafeDashboard: React.FC = () => {
           interactive
           onClick={() => navigate('/cafe/kitchen')}
           title="Click to inspect kitchen tickets queue"
-          footer={
-            <span style={{ marginLeft: 'auto', display: 'inline-flex', alignItems: 'center', gap: '4px', color: '#D97706', fontWeight: 650 }}>
-              <span>{dict.dashboard.viewAllKotsLink || 'Kitchen Queue'}</span>
-              <ArrowRight size={12} />
-            </span>
-          }
         />
       </CafeStatGrid>
       )}
@@ -1561,7 +1543,7 @@ export const CafeDashboard: React.FC = () => {
                     className="cafe-mobile-input"
                     value={targetTable?.id || ''}
                     onChange={(e) => {
-                      const sel = tables.find((t) => t.id === e.target.value);
+                      const sel = tables.find((t) => String(t.id) === e.target.value);
                       if (sel) {
                         setTargetTable(sel);
                         setGuestCount(String(sel.seatingCapacity || 2));

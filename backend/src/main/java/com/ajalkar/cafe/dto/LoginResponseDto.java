@@ -14,6 +14,8 @@ public class LoginResponseDto {
     private String refreshToken;
     private String tokenType;
     private Boolean requiresTwoFactor;
+    private String twoFactorMethod;
+    private String maskedEmail;
     private UserDto user;
     private BusinessDto business;
 }

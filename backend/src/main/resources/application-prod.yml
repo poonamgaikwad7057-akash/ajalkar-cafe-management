@@ -1,0 +1,58 @@
+# ============================================================
+# PRODUCTION SECURITY PROFILE (-Dspring.profiles.active=prod)
+# Zero hardcoded secrets; strict TLS, HSTS, Swagger disabled.
+# ============================================================
+spring:
+  datasource:
+    url: ${DB_URL}
+    username: ${DB_USERNAME}
+    password: ${DB_PASSWORD}
+    driver-class-name: com.microsoft.sqlserver.jdbc.SQLServerDriver
+
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    show-sql: false
+
+  mail:
+    host: ${SPRING_MAIL_HOST:smtp.gmail.com}
+    port: ${SPRING_MAIL_PORT:587}
+    username: ${SPRING_MAIL_USERNAME}
+    password: ${SPRING_MAIL_PASSWORD}
+
+server:
+  forward-headers-strategy: framework
+  error:
+    include-message: never
+    include-stacktrace: never
+    include-exception: false
+
+security:
+  jwt:
+    secret: ${JWT_SECRET}
+    expiration-ms: ${JWT_EXPIRATION:28800000}
+    refresh-expiration-ms: ${REFRESH_EXPIRATION:604800000}
+
+app:
+  frontend-url: ${FRONTEND_URL}
+  integration-secret: ${INTEGRATION_SECRET}
+  seed-demo-data: false
+  encryption-key: ${APP_ENCRYPTION_KEY}
+  superadmin:
+    bootstrap-email: ${SUPER_ADMIN_EMAIL}
+    bootstrap-username: ${SUPER_ADMIN_USERNAME}
+    bootstrap-password: ${SUPER_ADMIN_PASSWORD}
+    bootstrap-name: ${SUPER_ADMIN_NAME:Platform Super Admin}
+  razorpay:
+    enabled: ${RAZORPAY_ENABLED:true}
+    mode: ${RAZORPAY_MODE:LIVE}
+    key-id: ${RAZORPAY_KEY_ID}
+    key-secret: ${RAZORPAY_KEY_SECRET}
+    webhook-secret: ${RAZORPAY_WEBHOOK_SECRET}
+    api-base-url: ${RAZORPAY_API_BASE_URL:https://api.razorpay.com/v1}
+
+springdoc:
+  api-docs:
+    enabled: false
+  swagger-ui:
+    enabled: false

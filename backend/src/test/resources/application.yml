@@ -23,6 +23,8 @@ app:
   frontend-url: http://localhost:5173
   integration-secret: dummy-secret
   seed-demo-data: false
+  security:
+    superadmin-mandatory-email-2fa: false
   zomato:
     webhook-secret: dummy
   swiggy:
@@ -37,3 +39,4 @@ security:
     secret: a_very_long_dummy_secret_key_for_testing_purposes
     expiration-ms: 86400000
     refresh-expiration-ms: 2592000000
+

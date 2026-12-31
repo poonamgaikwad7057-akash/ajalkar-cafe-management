@@ -56,7 +56,7 @@ class MobileRealTimeSyncManager {
   private lastEvent: RealTimeEvent | null = null;
   private businessId: number = 1;
   private branchId: number | null = null;
-  private lastTimestamp: number = 0;
+  private lastTimestamp: number = Date.now();
   private isPolling = false;
   private pollConsecutiveFailures = 0;
   private processedEventKeys: Set<string> = new Set();

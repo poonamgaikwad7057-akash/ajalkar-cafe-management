@@ -128,7 +128,7 @@ class SuperAdminBusinessBranchIntegrationTest {
                         ))))
                 .andExpect(status().isBadRequest());
 
-        // 3. Create 2nd branch without free trial -> succeeds with PENDING or YEARLY assignment
+        // 3. Create 2nd branch without free trial -> succeeds without creating a separate branch subscription (shares business trial)
         MvcResult brRes = mockMvc.perform(post("/api/superadmin/branches")
                         .header("Authorization", "Bearer " + saToken)
                         .contentType(MediaType.APPLICATION_JSON)
@@ -139,7 +139,7 @@ class SuperAdminBusinessBranchIntegrationTest {
                                 "city", "Dhule"
                         ))))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.subscriptionStatus").value("PENDING"))
+                .andExpect(jsonPath("$.data.branchCode").value("DHU-02"))
                 .andReturn();
         Long secondBranchId = objectMapper.readTree(brRes.getResponse().getContentAsString())
                 .get("data").get("id").asLong();

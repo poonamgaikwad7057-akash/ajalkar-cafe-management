@@ -11,6 +11,7 @@ interface BankDetailsSectionProps {
   isSaving?: boolean;
   canManage: boolean; // True for Single User or Multi-User Admin/Owner
   isMultiUserNonAdmin?: boolean; // True if multi-user and current user is NOT admin
+  compactTop?: boolean;
 }
 
 export const BankDetailsSection: React.FC<BankDetailsSectionProps> = ({

@@ -34,7 +34,7 @@ export const CafeHeader: React.FC<HeaderProps> = ({
   const navigation = useNavigation<any>();
   const { openDrawer } = useDrawer();
   const { language, tr } = useCafeLanguage();
-  const { user, isBranchUser } = useAuth();
+  const { user, isBranchUser, isSingleUser } = useAuth();
   const trial = getTrialInfo(user?.businessId);
 
   let currentRouteName = '';
@@ -114,8 +114,8 @@ export const CafeHeader: React.FC<HeaderProps> = ({
 
       {/* Right Cluster: Trial reminder + Payment redirect button + optional rightAction */}
       <View style={styles.rightCluster}>
-        {/* Daily Trial Expiry Notification Bell - Strictly for Primary Users (never branch users) when 10 days or fewer remain */}
-        {!isBranchUser && trial.isExpiringSoon && (
+        {/* Daily Trial Expiry Notification Bell - Strictly for Single Users in POS header (Admin sees it in OwnerDashboard, never branch users) */}
+        {isSingleUser && !isBranchUser && trial.isExpiringSoon && (
           <TouchableOpacity
             onPress={() => {
               Alert.alert(

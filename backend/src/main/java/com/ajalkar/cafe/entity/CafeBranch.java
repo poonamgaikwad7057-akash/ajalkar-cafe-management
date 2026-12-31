@@ -41,6 +41,9 @@ public class CafeBranch {
     @Column(length = 30)
     private String phone;
 
+    @Column(length = 150)
+    private String email;
+
     @Column(length = 100)
     private String managerName;
 

@@ -18,4 +18,5 @@ public interface SubscriptionRepository extends JpaRepository<Subscription, Long
     List<Subscription> findByStatusInAndExpiresAtUtcBetween(List<String> statuses, LocalDateTime startUtc, LocalDateTime endUtc);
     long countByStatus(String status);
     long countByPlanTypeAndStatusIn(String planType, List<String> statuses);
+    boolean existsByPlanId(Long planId);
 }

@@ -1637,6 +1637,13 @@ export const CafeGstReportsSection: React.FC<CafeGstReportsSectionProps> = ({
       {/* Dedicated Clean Printable Report Container                    */}
       {/* Uses .printable-content and .gst-printable-report classes     */}
       {/* ============================================================ */}
+      <style>{`
+        @media screen {
+          #gst-report-print-root {
+            display: none !important;
+          }
+        }
+      `}</style>
       <div id="gst-report-print-root" className="printable-content gst-printable-report" style={{ color: '#000000', background: '#FFFFFF', padding: '16px' }}>
         {/* Printable Business Header */}
         <div style={{ borderBottom: '2px solid #000000', paddingBottom: '12px', marginBottom: '16px' }}>

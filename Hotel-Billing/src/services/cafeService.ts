@@ -1,4 +1,5 @@
 import api, { delay } from './api';
+import { getTabItem } from '../utils/tabSession';
 import {
   CafeTable,
   CafeMenuItem,
@@ -23,21 +24,46 @@ import {
   CafeBranch,
 } from '../types';
 
-export const getTenantStorageKey = (bizId?: number): string => {
+export const getActiveBranchId = (): number | null => {
+  try {
+    if (typeof window === 'undefined') return null;
+    const rawUser = getTabItem('ajalkar_user');
+    if (rawUser) {
+      const parsed = JSON.parse(rawUser);
+      const isBranchRole =
+        Array.isArray(parsed?.roles) && parsed.roles.some((r: string) => String(r).toUpperCase().includes('BRANCH'));
+      if (isBranchRole && parsed?.branchId) {
+        return Number(parsed.branchId);
+      }
+    }
+    const sel = getTabItem('ajalkar_selected_branch_id');
+    if (sel && Number(sel) > 0) return Number(sel);
+    if (rawUser) {
+      const parsed = JSON.parse(rawUser);
+      if (parsed?.branchId) return Number(parsed.branchId);
+    }
+  } catch {}
+  return null;
+};
+
+export const getTenantStorageKey = (bizId?: number, branchId?: number | null): string => {
   const activeId = bizId != null && bizId > 0 ? bizId : getActiveBusinessId();
-  return `AJALKAR_CAFE_SYSTEM_V4_BIZ_${activeId}`;
+  const activeBranchId = branchId !== undefined ? branchId : getActiveBranchId();
+  return activeBranchId != null && activeBranchId > 0
+    ? `AJALKAR_CAFE_SYSTEM_V4_BIZ_${activeId}_BR_${activeBranchId}`
+    : `AJALKAR_CAFE_SYSTEM_V4_BIZ_${activeId}`;
 };
 
 const LEGACY_STORAGE_KEY = 'AJALKAR_CAFE_SYSTEM_V4';
 
 export const getActiveBusinessId = (): number => {
   try {
-    const rawBiz = typeof window !== 'undefined' ? localStorage.getItem('ajalkar_business') : null;
+    const rawBiz = typeof window !== 'undefined' ? getTabItem('ajalkar_business') : null;
     if (rawBiz) {
       const parsed = JSON.parse(rawBiz);
       if (parsed?.id) return Number(parsed.id);
     }
-    const rawUser = typeof window !== 'undefined' ? localStorage.getItem('ajalkar_user') : null;
+    const rawUser = typeof window !== 'undefined' ? getTabItem('ajalkar_user') : null;
     if (rawUser) {
       const parsed = JSON.parse(rawUser);
       if (parsed?.businessId) return Number(parsed.businessId);
@@ -112,7 +138,7 @@ export const DEFAULT_CAFE_SETTINGS: CafeSettingsConfig = {
   gstDeclaration: 'Certified that the particulars given above are true and correct.',
   invoiceFooterText: 'Thank you for your visit! Please visit again.',
   nextInvoice: 1004,
-  receiptHeader: 'Welcome to AJALKAR Cafe & Bistro',
+  receiptHeader: 'Welcome to Our Cafe',
   receiptFooter: 'Thank you for dining with us! Please visit again.',
   showGstin: true,
   showAddressContact: true,
@@ -340,9 +366,10 @@ interface CafeSystemState {
   nextOrderSeq: number;
 }
 
-const getInitialState = (bizId?: number): CafeSystemState => {
+const getInitialState = (bizId?: number, branchId?: number | null): CafeSystemState => {
   const activeBizId = bizId != null && bizId > 0 ? bizId : getActiveBusinessId();
-  const tenantKey = getTenantStorageKey(activeBizId);
+  const activeBranchId = branchId !== undefined ? branchId : getActiveBranchId();
+  const tenantKey = getTenantStorageKey(activeBizId, activeBranchId);
 
   // Clear legacy mock data keys if present
   try {
@@ -355,8 +382,8 @@ const getInitialState = (bizId?: number): CafeSystemState => {
 
   try {
     let raw = localStorage.getItem(tenantKey);
-    // Backward compatibility: If no tenant-specific key yet and activeBizId is demo business 1, check legacy key
-    if (!raw && activeBizId === 1) {
+    // Backward compatibility: If no tenant-specific key yet and activeBizId is demo business 1 HQ, check legacy key
+    if (!raw && activeBizId === 1 && (!activeBranchId || activeBranchId === 1)) {
       raw = localStorage.getItem(LEGACY_STORAGE_KEY);
     }
     if (raw) {
@@ -416,11 +443,11 @@ const getInitialState = (bizId?: number): CafeSystemState => {
     // fallback to defaults
   }
 
-  // Multi-tenant isolation:
-  // ONLY demo business 1 receives default demo menu items and demo tables.
-  // Any newly registered user (bizId > 1) starts with COMPLETELY EMPTY data:
+  // Multi-tenant & branch isolation:
+  // ONLY demo business 1 main HQ branch receives default demo menu items and demo tables.
+  // Any newly registered user (bizId > 1) or newly created branch (branchId > 1) starts with COMPLETELY EMPTY data:
   // 0 menu items, 0 orders, 0 kots, 0 bills, 0 payments, 0 tables.
-  const isDemoBiz = activeBizId === 1;
+  const isDemoBiz = activeBizId === 1 && (!activeBranchId || activeBranchId === 1);
 
   const initialTables: CafeTable[] = isDemoBiz ? DEFAULT_TABLES : [];
 
@@ -944,13 +971,8 @@ export const cafeService = {
         });
         const data = unwrapData<CafeMenuItem[]>(res);
         if (Array.isArray(data)) {
-          // Normalize categories and preserve any locally-created items so user NEVER loses their added items
-          const existingLocalCreated = (state.menuItems || []).filter(
-            (local) => ((local as any).businessId != null ? Number((local as any).businessId) === _businessId : _businessId === 1) &&
-              !data.some((d) => d.id === local.id || (d.itemName.toLowerCase() === local.itemName.toLowerCase() && d.categoryName.toLowerCase() === local.categoryName.toLowerCase()))
-          );
-          const combined = [...data, ...existingLocalCreated];
-          const sanitized = combined.map((item) => {
+          // Backend response is the single source of truth (syncs creates, updates, and deletes across devices)
+          const sanitized = data.map((item) => {
             let cat = item.categoryName || 'Coffee';
             const catLower = cat.toLowerCase().trim();
             if (catLower === 'hot coffee' || catLower === 'cold coffee') cat = 'Coffee';
@@ -1504,7 +1526,7 @@ export const cafeService = {
         tableId: effectiveTableId,
         tableNumber: effectiveTableNumber,
         orderNumber,
-        orderType,
+        orderType: (orderType as 'DINE_IN' | 'TAKEAWAY') || 'DINE_IN',
         status: 'OPEN',
         subtotal: fin.subtotal,
         taxAmount: fin.gstAmount,
@@ -1558,7 +1580,7 @@ export const cafeService = {
       currentBill = {
         ...state.bills[billIndex],
         branchId: state.bills[billIndex].branchId || params.branchId || (currentOrder as any).branchId || 1,
-        orderType,
+        orderType: (orderType as 'DINE_IN' | 'TAKEAWAY') || 'DINE_IN',
         tableId: effectiveTableId,
         tableNumber: effectiveTableNumber,
         customerName: currentOrder.customerName,
@@ -1587,7 +1609,7 @@ export const cafeService = {
         orderNumber: currentOrder.orderNumber,
         tableId: effectiveTableId,
         tableNumber: effectiveTableNumber,
-        orderType,
+        orderType: (orderType as 'DINE_IN' | 'TAKEAWAY') || 'DINE_IN',
         customerName: currentOrder.customerName,
         customerPhone: currentOrder.customerPhone,
         items: currentOrder.items.map((item) => ({ ...item })),
@@ -2484,13 +2506,14 @@ export const cafeService = {
   },
 
   // TENANT WORKSPACE MANAGEMENT
-  loadTenantWorkspace: (businessId?: number, fresh = false): CafeSystemState => {
+  loadTenantWorkspace: (businessId?: number, fresh = false, branchId?: number | null): CafeSystemState => {
     clearInFlightRequests();
     const effBizId = businessId != null && businessId > 0 ? businessId : getActiveBusinessId();
+    const effBranchId = branchId !== undefined ? branchId : getActiveBranchId();
     if (fresh) {
-      state = getInitialState(effBizId);
+      state = getInitialState(effBizId, effBranchId);
     } else {
-      const tenantKey = getTenantStorageKey(effBizId);
+      const tenantKey = getTenantStorageKey(effBizId, effBranchId);
       try {
         const raw = localStorage.getItem(tenantKey);
         if (raw) {
@@ -2498,13 +2521,13 @@ export const cafeService = {
           if (parsed && Array.isArray(parsed.tables)) {
             state = parsed;
           } else {
-            state = getInitialState(effBizId);
+            state = getInitialState(effBizId, effBranchId);
           }
         } else {
-          state = getInitialState(effBizId);
+          state = getInitialState(effBizId, effBranchId);
         }
       } catch {
-        state = getInitialState(effBizId);
+        state = getInitialState(effBizId, effBranchId);
       }
     }
     persistState(true);
@@ -2906,7 +2929,7 @@ export function buildLocalReceiptPreview(
     wifiName: 'Ajalkar_Guest_5G',
     wifiPassword: 'coffeeandcode',
     paperWidth,
-    orderType,
+    orderType: (orderType as 'DINE_IN' | 'TAKEAWAY') || 'DINE_IN',
     receiptNumber: `${settings.invoicePrefix || 'INV'}-${new Date().toISOString().slice(0, 10).replace(/-/g, '')}-8821`,
     orderNumber: `ORD-${orderType === 'DINE_IN' ? '104' : '105'}`,
     tableNumber: isDineIn ? 'T4' : undefined,

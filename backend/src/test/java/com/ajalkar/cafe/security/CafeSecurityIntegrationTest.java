@@ -1,7 +1,17 @@
 package com.ajalkar.cafe.security;
 
 import com.ajalkar.cafe.dto.LoginRequestDto;
+import com.ajalkar.cafe.entity.CafeBranch;
+import com.ajalkar.cafe.entity.CafeBusiness;
 import com.ajalkar.cafe.entity.CafeUser;
+import com.ajalkar.cafe.platform.entity.Product;
+import com.ajalkar.cafe.platform.entity.Subscription;
+import com.ajalkar.cafe.platform.entity.SubscriptionPlan;
+import com.ajalkar.cafe.platform.repository.ProductRepository;
+import com.ajalkar.cafe.platform.repository.SubscriptionPlanRepository;
+import com.ajalkar.cafe.platform.repository.SubscriptionRepository;
+import com.ajalkar.cafe.repository.CafeBranchRepository;
+import com.ajalkar.cafe.repository.CafeBusinessRepository;
 import com.ajalkar.cafe.repository.CafeUserRepository;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -15,6 +25,10 @@ import org.springframework.http.MediaType;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
+
+import java.math.BigDecimal;
+import java.time.LocalDateTime;
+import java.time.ZoneOffset;
 
 import static org.hamcrest.Matchers.*;
 import static org.junit.jupiter.api.Assertions.*;
@@ -35,6 +49,21 @@ public class CafeSecurityIntegrationTest {
     private CafeUserRepository userRepository;
 
     @Autowired
+    private CafeBusinessRepository businessRepository;
+
+    @Autowired
+    private CafeBranchRepository branchRepository;
+
+    @Autowired
+    private ProductRepository productRepository;
+
+    @Autowired
+    private SubscriptionPlanRepository planRepository;
+
+    @Autowired
+    private SubscriptionRepository subscriptionRepository;
+
+    @Autowired
     private PasswordEncoder passwordEncoder;
 
     @Autowired
@@ -44,9 +73,35 @@ public class CafeSecurityIntegrationTest {
     void setUpUsers() {
         userRepository.deleteAll();
 
+        // Ensure Business #1, Branch #1, and active entitlement exist when platform catalog is present
+        CafeBusiness biz1 = businessRepository.findById(1L).orElseGet(() ->
+                businessRepository.save(CafeBusiness.builder()
+                        .businessName("Security Cafe").businessType("SINGLE").status("ACTIVE").build()));
+        Long bizId = biz1.getId();
+        CafeBranch br1 = branchRepository.findByBusinessId(bizId).stream().findFirst().orElseGet(() ->
+                branchRepository.save(CafeBranch.builder()
+                        .businessId(bizId).branchName("Sec HQ").branchCode("SEC-01").status("ACTIVE").build()));
+
+        productRepository.findByCode("CAFE").ifPresent(cafe -> {
+            if (subscriptionRepository.findByBusinessIdOrderByCreatedAtDesc(bizId).isEmpty()) {
+                SubscriptionPlan plan = planRepository.findAll().stream().findFirst().orElseGet(() ->
+                        planRepository.save(SubscriptionPlan.builder()
+                                .productId(cafe.getId()).code("SEC_TRIAL").name("Security Trial")
+                                .planType("TRIAL").durationDays(28).basePrice(BigDecimal.ZERO)
+                                .gstRate(BigDecimal.ZERO).finalPrice(BigDecimal.ZERO)
+                                .status("ACTIVE").active(true).build()));
+                LocalDateTime now = LocalDateTime.now(ZoneOffset.UTC);
+                subscriptionRepository.save(Subscription.builder()
+                        .businessId(bizId).branchId(br1.getId()).productId(cafe.getId())
+                        .planId(plan.getId()).planType("TRIAL").status("ACTIVE")
+                        .startsAtUtc(now).expiresAtUtc(now.plusDays(28)).active(true).build());
+            }
+        });
+
         // 1. Seed Admin user with BCrypt hashed password
         CafeUser adminUser = CafeUser.builder()
-                .businessId(1L)
+                .businessId(bizId)
+                .branchId(br1.getId())
                 .username("admin_sec")
                 .password(passwordEncoder.encode("AdminSec@123"))
                 .role("ADMIN")
@@ -58,7 +113,8 @@ public class CafeSecurityIntegrationTest {
 
         // 2. Seed Cashier user with BCrypt hashed password
         CafeUser cashierUser = CafeUser.builder()
-                .businessId(1L)
+                .businessId(bizId)
+                .branchId(br1.getId())
                 .username("cashier_sec")
                 .password(passwordEncoder.encode("CashierSec@123"))
                 .role("CASHIER")
@@ -70,7 +126,8 @@ public class CafeSecurityIntegrationTest {
 
         // 3. Seed Legacy user with plaintext password
         CafeUser legacyUser = CafeUser.builder()
-                .businessId(1L)
+                .businessId(bizId)
+                .branchId(br1.getId())
                 .username("legacy_plain")
                 .password("PlaintextSecret999")
                 .role("CASHIER")
@@ -216,5 +273,18 @@ public class CafeSecurityIntegrationTest {
                         .header("Origin", "http://malicious-site.com")
                         .header("Access-Control-Request-Method", "GET"))
                 .andExpect(status().isForbidden());
+
+        // Public QR self-service ordering permits mobile guest requests from any LAN IP origin
+        mockMvc.perform(options("/api/public/qr/orders")
+                        .header("Origin", "http://192.168.1.70")
+                        .header("Access-Control-Request-Method", "POST"))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Access-Control-Allow-Origin", "http://192.168.1.70"));
+
+        mockMvc.perform(post("/api/public/qr/orders")
+                        .header("Origin", "http://192.168.1.70:5173")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"businessId\":1,\"items\":[]}"))
+                .andExpect(status().isBadRequest());
     }
 }

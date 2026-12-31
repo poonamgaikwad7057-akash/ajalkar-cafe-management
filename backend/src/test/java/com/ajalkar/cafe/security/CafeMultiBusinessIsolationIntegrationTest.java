@@ -66,6 +66,15 @@ public class CafeMultiBusinessIsolationIntegrationTest {
     private CafeBusinessRepository businessRepository;
 
     @Autowired
+    private com.ajalkar.cafe.platform.repository.ProductRepository productRepository;
+
+    @Autowired
+    private com.ajalkar.cafe.platform.repository.SubscriptionPlanRepository planRepository;
+
+    @Autowired
+    private com.ajalkar.cafe.platform.repository.SubscriptionRepository subscriptionRepository;
+
+    @Autowired
     private PasswordEncoder passwordEncoder;
 
     private String tokenBusinessA;
@@ -74,6 +83,41 @@ public class CafeMultiBusinessIsolationIntegrationTest {
     private CafeTable tableB;
     private CafeMenuItem itemA;
     private CafeMenuItem itemB;
+
+    private void ensureBizEntitlement(Long bizId, String name) {
+        CafeBusiness biz = businessRepository.findById(bizId).orElseGet(() ->
+                businessRepository.save(CafeBusiness.builder()
+                        .businessName(name).businessType("SINGLE").status("ACTIVE").build()));
+        if (!"ACTIVE".equalsIgnoreCase(biz.getStatus())) {
+            biz.setBusinessName(name);
+            biz.setStatus("ACTIVE");
+            biz = businessRepository.save(biz);
+        }
+        Long realBizId = biz.getId();
+        CafeBranch br = branchRepository.findByBusinessId(realBizId).stream().findFirst().orElseGet(() ->
+                branchRepository.save(CafeBranch.builder()
+                        .businessId(realBizId).branchName(name + " HQ").branchCode("HQ-" + realBizId).status("ACTIVE").build()));
+        if (!"ACTIVE".equalsIgnoreCase(br.getStatus())) {
+            br.setStatus("ACTIVE");
+            br = branchRepository.save(br);
+        }
+        final Long activeBranchId = br.getId();
+        productRepository.findByCode("CAFE").ifPresent(cafe -> {
+            if (subscriptionRepository.findByBusinessIdOrderByCreatedAtDesc(realBizId).isEmpty()) {
+                var plan = planRepository.findAll().stream().findFirst().orElseGet(() ->
+                        planRepository.save(com.ajalkar.cafe.platform.entity.SubscriptionPlan.builder()
+                                .productId(cafe.getId()).code("ISO_TRIAL_" + realBizId).name("Isolation Trial")
+                                .planType("TRIAL").durationDays(28).basePrice(BigDecimal.ZERO)
+                                .gstRate(BigDecimal.ZERO).finalPrice(BigDecimal.ZERO)
+                                .status("ACTIVE").active(true).build()));
+                java.time.LocalDateTime now = java.time.LocalDateTime.now(java.time.ZoneOffset.UTC);
+                subscriptionRepository.save(com.ajalkar.cafe.platform.entity.Subscription.builder()
+                        .businessId(realBizId).branchId(activeBranchId).productId(cafe.getId())
+                        .planId(plan.getId()).planType("TRIAL").status("ACTIVE")
+                        .startsAtUtc(now).expiresAtUtc(now.plusDays(28)).active(true).build());
+            }
+        });
+    }
 
     @BeforeEach
     void setupTwoBusinesses() throws Exception {
@@ -84,6 +128,9 @@ public class CafeMultiBusinessIsolationIntegrationTest {
         menuItemRepository.deleteAll();
         tableRepository.deleteAll();
         userRepository.deleteAll();
+
+        ensureBizEntitlement(1L, "Business A");
+        ensureBizEntitlement(2L, "Business B");
 
         // 1. Seed Business A user (businessId = 1)
         CafeUser userA = CafeUser.builder()
@@ -469,6 +516,8 @@ public class CafeMultiBusinessIsolationIntegrationTest {
                 .email("chain_owner@test.com")
                 .password("Chain@123")
                 .businessType("MULTIPLE")
+                .termsAccepted(true)
+                .privacyAccepted(true)
                 .build();
 
         MvcResult multiRegRes = mockMvc.perform(post("/api/auth/register")
@@ -561,6 +610,8 @@ public class CafeMultiBusinessIsolationIntegrationTest {
                 .email("solo@test.com")
                 .password("Solo@123")
                 .businessType("SINGLE")
+                .termsAccepted(true)
+                .privacyAccepted(true)
                 .build();
 
         MvcResult singleRes = mockMvc.perform(post("/api/auth/register")

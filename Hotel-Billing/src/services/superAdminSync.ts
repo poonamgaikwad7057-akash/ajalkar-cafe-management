@@ -27,6 +27,8 @@ const RELEVANT_EVENTS = new Set([
   'ORDER_CREATED',
   'ORDER_UPDATED',
   'SETTINGS_UPDATED',
+  'SUPPORT_TICKET_UPDATED',
+  'NOTIFICATION_CREATED',
   'FOCUS_REFRESH',
 ]);
 
@@ -145,11 +147,17 @@ export function useSuperAdminRealtimeEngine(onBusinessRegistered?: (detail: Supe
     };
     window.addEventListener('storage', onStorage);
 
-    // 3. Focus / Visibility restore -> immediate silent refresh
+    // 3. Focus / Visibility restore -> throttled silent refresh (avoids double reload on focus+visibility)
+    let lastFocusRefreshAt = 0;
     const onFocusOrVisible = () => {
       if (typeof document !== 'undefined' && document.hidden) return;
-      emitUpdate({ eventType: 'FOCUS_REFRESH', timestamp: Date.now() }, false);
-      void pollOnce();
+      const now = Date.now();
+      if (now - lastFocusRefreshAt < 5000) return;
+      lastFocusRefreshAt = now;
+      emitUpdate({ eventType: 'FOCUS_REFRESH', timestamp: now }, false);
+      if (!es || es.readyState !== EventSource.OPEN) {
+        void pollOnce();
+      }
     };
     window.addEventListener('focus', onFocusOrVisible);
     document.addEventListener('visibilitychange', onFocusOrVisible);
@@ -183,6 +191,8 @@ export function useSuperAdminRealtimeEngine(onBusinessRegistered?: (detail: Supe
           'BILL_CREATED',
           'ORDER_CREATED',
           'SETTINGS_UPDATED',
+          'SUPPORT_TICKET_UPDATED',
+          'NOTIFICATION_CREATED',
         ];
         eventNames.forEach((name) => {
           es?.addEventListener(name, (evt: MessageEvent) => {
@@ -240,8 +250,10 @@ export function useSuperAdminRealtimeEngine(onBusinessRegistered?: (detail: Supe
 
     connectSse();
     pollTimer = setInterval(() => {
-      void pollOnce();
-    }, 2000);
+      if (!es || es.readyState !== EventSource.OPEN) {
+        void pollOnce();
+      }
+    }, 5000);
 
     return () => {
       closed = true;

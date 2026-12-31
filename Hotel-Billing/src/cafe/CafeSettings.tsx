@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
 import { cafeService, DEFAULT_CAFE_SETTINGS } from '../services/cafeService';
+import { branchService } from '../services/branchService';
 import { useRealTimeSync } from '../services/realTimeSyncService';
 import { CafeSettingsConfig, CafeTable } from '../types';
 import { cafeSettingsI18n, CafeLanguage, localizedCafeDefaults } from './cafeSettingsI18n';
@@ -19,10 +20,12 @@ import { ReceiptTab } from './settings/ReceiptTab';
 import { PrinterTab } from './settings/PrinterTab';
 import { TablesTab } from './settings/TablesTab';
 import { LanguageTab } from './settings/LanguageTab';
+import { LegalPrivacyTab } from './settings/LegalPrivacyTab';
 import { PasswordModal } from './settings/PasswordModal';
 import { PrinterTestModal } from './settings/PrinterTestModal';
 
-import { Save, RotateCcw, RefreshCw, AlertCircle } from 'lucide-react';
+import { Save, RotateCcw, RefreshCw, AlertCircle, Menu, ChevronDown, Check, Sparkles } from 'lucide-react';
+import { PricingPlansModule } from '../plans/PricingPlansModule';
 
 export const CafeSettings: React.FC = () => {
   const businessId = useTenant();
@@ -31,9 +34,10 @@ export const CafeSettings: React.FC = () => {
   const isOwner = isOwnerUser(user);
   const isSingle = isSingleUserUser(user);
   const isBranch = isBranchUser(user);
-  // Single users and Central Admin / Owner can upgrade plans and manage bank details.
-  // Branch accounts and outlet staff are strictly forbidden.
-  const canAccessPlansAndBank = !isBranch;
+  // Single users manage Upgrade Plan & Bank Details in Application Settings.
+  // Multi-branch Admins manage them in Admin Settings (/owner/settings).
+  // Sub-branches see neither.
+  const canAccessPlansAndBank = isSingle;
   const { showToast } = useToast();
 
   const [activeTab, setActiveTab] = useState<SettingsTab>('business');
@@ -53,6 +57,8 @@ export const CafeSettings: React.FC = () => {
 
   // Active Language State (English, Hindi, Marathi) synced with central bus
   const { language: currentLang, changeLanguage, tr } = useCafeLanguage();
+  const currentLangRef = useRef(currentLang);
+  currentLangRef.current = currentLang;
 
   const t = cafeSettingsI18n[currentLang] || cafeSettingsI18n.English;
   const categorizedTabs = useMemo(() => {
@@ -69,23 +75,56 @@ export const CafeSettings: React.FC = () => {
     [categorizedTabs]
   );
 
+  const activeTabMeta = useMemo(
+    () => settingsTabs.find((tab) => tab.id === activeTab) || settingsTabs[0] || { id: activeTab, label: 'Settings', icon: null },
+    [settingsTabs, activeTab]
+  );
+
   // Load Initial Settings & Tables
   const loadData = useCallback(async (silent = false) => {
     if (!silent) {
       setLoading(true);
     }
     try {
-      const [fetchedSettings, fetchedTables] = await Promise.all([
+      const [fetchedSettings, fetchedTables, fetchedBranchesRaw] = await Promise.all([
         cafeService.getSettings(silent),
         cafeService.getTables(businessId, undefined, effectiveBranchId),
+        !isSingle ? branchService.getBranches(businessId).catch(() => null) : Promise.resolve(null),
       ]);
 
       const resolvedTables = Array.isArray(fetchedTables) ? fetchedTables : [];
-      const initialSettings = {
+      let initialSettings = {
         ...DEFAULT_CAFE_SETTINGS,
         ...(fetchedSettings || {}),
         totalTables: resolvedTables.length > 0 ? resolvedTables.length : (fetchedSettings?.totalTables ?? DEFAULT_CAFE_SETTINGS.totalTables),
       };
+
+      const allBranches: any[] = Array.isArray(fetchedBranchesRaw)
+        ? fetchedBranchesRaw
+        : Array.isArray((fetchedBranchesRaw as any)?.data)
+          ? (fetchedBranchesRaw as any).data
+          : [];
+      const hqBranchId = allBranches.length > 0 ? Number(allBranches[0].id) : 1;
+      const isSubBranchView = isBranch || (allBranches.length > 0 && Number(effectiveBranchId) !== hqBranchId);
+
+      if (isSubBranchView && allBranches.length > 0) {
+        const matchedBranch = allBranches.find((b: any) => Number(b.id) === Number(effectiveBranchId));
+        if (matchedBranch) {
+          const branchAddr = [matchedBranch.address, matchedBranch.city]
+            .map((s: any) => String(s || '').trim())
+            .filter(Boolean)
+            .join(', ');
+          initialSettings = {
+            ...initialSettings,
+            restaurantName: matchedBranch.branchName || initialSettings.restaurantName,
+            ownerName: matchedBranch.managerName || initialSettings.ownerName,
+            phone: matchedBranch.phone || initialSettings.phone,
+            email: matchedBranch.email || initialSettings.email,
+            address: branchAddr || initialSettings.address,
+            state: matchedBranch.state || initialSettings.state,
+          };
+        }
+      }
       setForm(initialSettings);
       setSavedForm(initialSettings);
       setTables(resolvedTables);
@@ -94,7 +133,7 @@ export const CafeSettings: React.FC = () => {
         silent &&
         initialSettings.language &&
         (initialSettings.language === 'English' || initialSettings.language === 'Hindi' || initialSettings.language === 'Marathi') &&
-        initialSettings.language !== currentLang
+        initialSettings.language !== currentLangRef.current
       ) {
         changeLanguage(initialSettings.language);
       }
@@ -111,7 +150,7 @@ export const CafeSettings: React.FC = () => {
         setLoading(false);
       }
     }
-  }, [businessId, effectiveBranchId, showToast, currentLang, changeLanguage]);
+  }, [businessId, effectiveBranchId, isSingle, isBranch, showToast, changeLanguage]);
 
   useEffect(() => {
     loadData(false);
@@ -607,6 +646,8 @@ export const CafeSettings: React.FC = () => {
               t={t}
             />
           )}
+
+          {activeTab === 'legal' && <LegalPrivacyTab />}
         </div>
 
       {/* Global Modals */}

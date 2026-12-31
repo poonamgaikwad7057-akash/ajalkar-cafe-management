@@ -585,7 +585,7 @@ public class CafeOrderServiceImpl implements CafeOrderService {
                     .discountAmount(calc.getDiscountAmount())
                     .roundOff(calc.getRoundOff())
                     .grandTotal(calc.getGrandTotal())
-                    .status(BillStatus.PENDING)
+                    .status(BillStatus.BILL_REQUESTED)
                     .createdAt(LocalDateTime.now())
                     .build();
         } else {
@@ -751,7 +751,7 @@ public class CafeOrderServiceImpl implements CafeOrderService {
                     .discountAmount(calc.getDiscountAmount())
                     .roundOff(calc.getRoundOff())
                     .grandTotal(calc.getGrandTotal())
-                    .status(BillStatus.PENDING)
+                    .status(BillStatus.BILL_REQUESTED)
                     .createdAt(LocalDateTime.now())
                     .build();
         } else {

@@ -32,14 +32,34 @@ public class PlatformSubscriptionService {
     private final SubscriptionPlanRepository planRepository;
     private final SubscriptionRepository subscriptionRepository;
     private final SubscriptionHistoryRepository historyRepository;
+    private final PlatformPaymentRepository paymentRepository;
+    private final PlatformInvoiceRepository invoiceRepository;
     private final ProductRepository productRepository;
     private final ProductModuleRepository moduleRepository;
     private final PlanFeatureRepository planFeatureRepository;
     private final CafeBusinessRepository businessRepository;
     private final CafeBranchRepository branchRepository;
+    private final com.ajalkar.cafe.repository.CafeUserRepository userRepository;
     private final PlatformSettingRepository settingRepository;
     private final AuditLogService auditLogService;
     private final PlatformNotificationService notificationService;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.ajalkar.cafe.service.CafeRealTimeSyncService realTimeSyncService;
+
+    private void publishSync(String eventType, Long businessId, Long branchId, String entityId, String action, String message) {
+        if (realTimeSyncService != null) {
+            realTimeSyncService.publishAfterCommit(com.ajalkar.cafe.dto.RealTimeEventDto.builder()
+                    .eventType(eventType)
+                    .businessId(businessId != null ? businessId : 0L)
+                    .branchId(branchId)
+                    .entityId(entityId)
+                    .action(action)
+                    .timestamp(System.currentTimeMillis())
+                    .message(message)
+                    .build());
+        }
+    }
 
     // ==================== PLANS ====================
 
@@ -80,7 +100,7 @@ public class PlatformSubscriptionService {
                 .finalPrice(finalPrice)
                 .taxInclusive(taxInc)
                 .userLimit(req.getUserLimit() != null ? req.getUserLimit() : 25)
-                .branchEligibility(req.getBranchEligibility() != null ? req.getBranchEligibility() : "PER_BRANCH")
+                .branchEligibility(req.getBranchEligibility() != null ? req.getBranchEligibility() : "ALL_BRANCHES")
                 .featureLimitsJson(req.getFeatureLimitsJson())
                 .description(req.getDescription())
                 .status(req.getStatus() != null ? req.getStatus().toUpperCase() : "ACTIVE")
@@ -136,30 +156,75 @@ public class PlatformSubscriptionService {
         return toPlanDto(plan);
     }
 
+    @Transactional
+    public PlatformSubscriptionDto.PlanDto togglePlanStatus(Long id, boolean active) {
+        SubscriptionPlan plan = planRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Plan not found"));
+        String oldStatus = plan.getStatus();
+        plan.setActive(active);
+        plan.setStatus(active ? "ACTIVE" : "INACTIVE");
+        CafeUserPrincipal actor = SecurityUtils.getCurrentUser();
+        plan.setUpdatedBy(actor != null ? actor.getId() : null);
+        plan = planRepository.save(plan);
+        auditLogService.record("SUBSCRIPTION_PLAN", active ? "PLAN_ACTIVATED" : "PLAN_DEACTIVATED",
+                "SUBSCRIPTION_PLAN", String.valueOf(id), null, null, "CAFE", oldStatus, plan.getStatus(), "SUCCESS");
+        return toPlanDto(plan);
+    }
+
+    @Transactional
+    public void deletePlan(Long id) {
+        SubscriptionPlan plan = planRepository.findById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Plan not found"));
+        if (subscriptionRepository.existsByPlanId(id) || paymentRepository.existsByPlanId(id)) {
+            throw new IllegalStateException("Cannot delete plan '" + plan.getName() + "' because it is linked to existing subscriptions or payments. Deactivate it instead.");
+        }
+        planFeatureRepository.deleteByPlanId(id);
+        planRepository.delete(plan);
+        auditLogService.record("SUBSCRIPTION_PLAN", "PLAN_DELETED", "SUBSCRIPTION_PLAN", String.valueOf(id),
+                null, null, "CAFE", plan.getCode(), "DELETED", "SUCCESS");
+    }
+
     // ==================== SUBSCRIPTIONS ====================
 
     @Transactional(readOnly = true)
     public Page<PlatformSubscriptionDto.SubscriptionSummary> listSubscriptions(
             Long businessId, Long branchId, String status, String planType, String search, int page, int size
     ) {
-        Map<Long, String> bizNames = businessRepository.findAll().stream()
+        List<CafeBusiness> allBusinesses = businessRepository.findAll();
+        Map<Long, String> bizNames = allBusinesses.stream()
                 .collect(Collectors.toMap(CafeBusiness::getId, CafeBusiness::getBusinessName, (a, b) -> a));
+        Map<Long, String> customerNames = resolveCustomerNames(allBusinesses, userRepository.findAll());
         Map<Long, String> branchNames = branchRepository.findAll().stream()
                 .collect(Collectors.toMap(CafeBranch::getId, CafeBranch::getBranchName, (a, b) -> a));
         Map<Long, Product> productMap = productRepository.findAll().stream()
                 .collect(Collectors.toMap(Product::getId, p -> p, (a, b) -> a));
         Map<Long, SubscriptionPlan> planMap = planRepository.findAll().stream()
                 .collect(Collectors.toMap(SubscriptionPlan::getId, p -> p, (a, b) -> a));
+        Map<Long, PlatformPayment> payByIdMap = paymentRepository.findAll().stream()
+                .collect(Collectors.toMap(PlatformPayment::getId, p -> p, (a, b) -> a));
+        Map<Long, PlatformPayment> latestPayByBizMap = new HashMap<>();
+        payByIdMap.values().stream()
+                .sorted(Comparator.comparing(PlatformPayment::getId).reversed())
+                .forEach(p -> {
+                    if (p.getBusinessId() != null) {
+                        latestPayByBizMap.putIfAbsent(p.getBusinessId(), p);
+                    }
+                });
+        Map<Long, Long> invoiceByPayIdMap = invoiceRepository.findAll().stream()
+                .filter(inv -> inv.getPaymentId() != null)
+                .collect(Collectors.toMap(PlatformInvoice::getPaymentId, PlatformInvoice::getId, (a, b) -> a));
 
         String q = search != null ? search.trim().toLowerCase() : "";
-        List<Subscription> filtered = subscriptionRepository.findAll().stream()
+        List<Subscription> sourceSubs = "CANCELLED".equalsIgnoreCase(status)
+                ? subscriptionRepository.findAll()
+                : selectCustomerSubscriptions(subscriptionRepository.findAll());
+        List<Subscription> filtered = sourceSubs.stream()
                 .filter(s -> businessId == null || businessId.equals(s.getBusinessId()))
-                .filter(s -> branchId == null || branchId.equals(s.getBranchId()))
                 .filter(s -> status == null || status.isBlank() || "ALL".equalsIgnoreCase(status) || status.equalsIgnoreCase(s.getStatus()))
                 .filter(s -> planType == null || planType.isBlank() || "ALL".equalsIgnoreCase(planType) || planType.equalsIgnoreCase(s.getPlanType()))
                 .filter(s -> q.isEmpty()
-                        || bizNames.getOrDefault(s.getBusinessId(), "").toLowerCase().contains(q)
-                        || branchNames.getOrDefault(s.getBranchId(), "").toLowerCase().contains(q))
+                        || customerNames.getOrDefault(s.getBusinessId(), "").toLowerCase().contains(q)
+                        || bizNames.getOrDefault(s.getBusinessId(), "").toLowerCase().contains(q))
                 .sorted(Comparator.comparing(Subscription::getId).reversed())
                 .toList();
 
@@ -169,7 +234,7 @@ public class PlatformSubscriptionService {
         int to = Math.min(from + safeSize, filtered.size());
 
         List<PlatformSubscriptionDto.SubscriptionSummary> content = filtered.subList(from, to).stream()
-                .map(s -> toSubSummary(s, bizNames, branchNames, productMap, planMap))
+                .map(s -> toSubSummary(s, bizNames, customerNames, branchNames, productMap, planMap, payByIdMap, latestPayByBizMap, invoiceByPayIdMap))
                 .toList();
         return new PageImpl<>(content, PageRequest.of(safePage, safeSize), filtered.size());
     }
@@ -178,14 +243,29 @@ public class PlatformSubscriptionService {
     public PlatformSubscriptionDto.SubscriptionDetail getSubscriptionDetail(Long id) {
         Subscription s = subscriptionRepository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Subscription not found"));
-        Map<Long, String> bizNames = businessRepository.findAll().stream()
+        List<CafeBusiness> allBusinesses = businessRepository.findAll();
+        Map<Long, String> bizNames = allBusinesses.stream()
                 .collect(Collectors.toMap(CafeBusiness::getId, CafeBusiness::getBusinessName, (a, b) -> a));
+        Map<Long, String> customerNames = resolveCustomerNames(allBusinesses, userRepository.findAll());
         Map<Long, String> branchNames = branchRepository.findAll().stream()
                 .collect(Collectors.toMap(CafeBranch::getId, CafeBranch::getBranchName, (a, b) -> a));
         Map<Long, Product> productMap = productRepository.findAll().stream()
                 .collect(Collectors.toMap(Product::getId, p -> p, (a, b) -> a));
         Map<Long, SubscriptionPlan> planMap = planRepository.findAll().stream()
                 .collect(Collectors.toMap(SubscriptionPlan::getId, p -> p, (a, b) -> a));
+        Map<Long, PlatformPayment> payByIdMap = paymentRepository.findAll().stream()
+                .collect(Collectors.toMap(PlatformPayment::getId, p -> p, (a, b) -> a));
+        Map<Long, PlatformPayment> latestPayByBizMap = new HashMap<>();
+        payByIdMap.values().stream()
+                .sorted(Comparator.comparing(PlatformPayment::getId).reversed())
+                .forEach(p -> {
+                    if (p.getBusinessId() != null) {
+                        latestPayByBizMap.putIfAbsent(p.getBusinessId(), p);
+                    }
+                });
+        Map<Long, Long> invoiceByPayIdMap = invoiceRepository.findAll().stream()
+                .filter(inv -> inv.getPaymentId() != null)
+                .collect(Collectors.toMap(PlatformInvoice::getPaymentId, PlatformInvoice::getId, (a, b) -> a));
 
         List<PlatformSubscriptionDto.HistoryItem> hist = historyRepository.findBySubscriptionIdOrderByCreatedAtDesc(id).stream()
                 .map(h -> PlatformSubscriptionDto.HistoryItem.builder()
@@ -202,7 +282,7 @@ public class PlatformSubscriptionService {
                 .toList();
 
         return PlatformSubscriptionDto.SubscriptionDetail.builder()
-                .subscription(toSubSummary(s, bizNames, branchNames, productMap, planMap))
+                .subscription(toSubSummary(s, bizNames, customerNames, branchNames, productMap, planMap, payByIdMap, latestPayByBizMap, invoiceByPayIdMap))
                 .history(hist)
                 .build();
     }
@@ -211,8 +291,15 @@ public class PlatformSubscriptionService {
     public PlatformSubscriptionDto.SubscriptionSummary createSubscription(PlatformSubscriptionDto.CreateSubscriptionRequest req) {
         CafeBusiness biz = businessRepository.findById(req.getBusinessId())
                 .orElseThrow(() -> new ResourceNotFoundException("Business not found"));
-        CafeBranch branch = branchRepository.findByIdAndBusinessId(req.getBranchId(), biz.getId())
-                .orElseThrow(() -> new IllegalArgumentException("Branch does not belong to specified business"));
+        // Anchor customer subscription to the primary HQ branch so sub-branches never hold separate plans.
+        CafeBranch branch = branchRepository.findFirstByBusinessIdOrderByIdAsc(biz.getId())
+                .orElseGet(() -> req.getBranchId() != null
+                        ? branchRepository.findByIdAndBusinessId(req.getBranchId(), biz.getId())
+                                .orElseThrow(() -> new IllegalArgumentException("Branch does not belong to specified business"))
+                        : null);
+        if (branch == null) {
+            throw new ResourceNotFoundException("Primary branch not found for business");
+        }
         SubscriptionPlan plan = planRepository.findById(req.getPlanId())
                 .orElseThrow(() -> new ResourceNotFoundException("Plan not found"));
 
@@ -221,16 +308,18 @@ public class PlatformSubscriptionService {
             enforceTrialEligibility(biz.getId(), branch.getId(), plan.getProductId());
         }
 
-        // Expire/cancel any prior active/trial/pending record for this branch+product to preserve history without violating unique filtered index
-        subscriptionRepository.findFirstByBranchIdAndProductIdAndStatusInOrderByCreatedAtDesc(
-                branch.getId(), plan.getProductId(), List.of("TRIAL", "ACTIVE", "PENDING")
-        ).ifPresent(prev -> {
-            String prevStatus = prev.getStatus();
-            prev.setStatus("CANCELLED");
-            prev.setActive(false);
-            subscriptionRepository.save(prev);
-            recordHistory(prev, "REPLACED", prev.getPlanId(), plan.getId(), prevStatus, "CANCELLED", "Replaced by new subscription");
-        });
+        // Retire any prior active/trial/pending records across the entire business so 1 customer = 1 subscription/trial
+        subscriptionRepository.findByBusinessIdOrderByCreatedAtDesc(biz.getId()).stream()
+                .filter(prev -> plan.getProductId().equals(prev.getProductId()))
+                .filter(prev -> Set.of("TRIAL", "ACTIVE", "PENDING").contains(prev.getStatus() != null ? prev.getStatus().toUpperCase() : ""))
+                .forEach(prev -> {
+                    String prevStatus = prev.getStatus();
+                    prev.setStatus("CANCELLED");
+                    prev.setActive(false);
+                    subscriptionRepository.save(prev);
+                    recordHistory(prev, "REPLACED", prev.getPlanId(), plan.getId(), prevStatus, "CANCELLED",
+                            "Replaced by single business-level subscription");
+                });
 
         LocalDateTime nowUtc = LocalDateTime.now(ZoneOffset.UTC);
         String nextStatus = isTrial ? "TRIAL" : "ACTIVE";
@@ -259,6 +348,9 @@ public class PlatformSubscriptionService {
 
         auditLogService.record("SUBSCRIPTION", "SUBSCRIPTION_CREATED", "SUBSCRIPTION", String.valueOf(sub.getId()),
                 biz.getId(), branch.getId(), "CAFE", null, plan.getCode() + ":" + nextStatus, "SUCCESS");
+
+        publishSync("SUBSCRIPTION_UPDATED", biz.getId(), branch.getId(), String.valueOf(sub.getId()), "CREATE",
+                "Subscription provisioned: " + plan.getName());
 
         return getSubscriptionDetail(sub.getId()).getSubscription();
     }
@@ -301,6 +393,9 @@ public class PlatformSubscriptionService {
                 null, "Subscription Renewed", "Subscription renewed on plan " + nextPlan.getName(),
                 Map.of("planName", nextPlan.getName()));
 
+        publishSync("SUBSCRIPTION_UPDATED", sub.getBusinessId(), sub.getBranchId(), String.valueOf(id), "UPDATE",
+                "Subscription renewed: " + nextPlan.getName());
+
         return getSubscriptionDetail(id).getSubscription();
     }
 
@@ -326,6 +421,8 @@ public class PlatformSubscriptionService {
                 "Extended by " + days + " days. " + (req.getNotes() != null ? req.getNotes() : ""));
         auditLogService.record("SUBSCRIPTION", "SUBSCRIPTION_EXTENDED", "SUBSCRIPTION", String.valueOf(id),
                 sub.getBusinessId(), sub.getBranchId(), "CAFE", oldStatus, "+" + days + "d", "SUCCESS");
+        publishSync("SUBSCRIPTION_UPDATED", sub.getBusinessId(), sub.getBranchId(), String.valueOf(id), "UPDATE",
+                "Subscription extended by " + days + " days");
         return getSubscriptionDetail(id).getSubscription();
     }
 
@@ -353,6 +450,8 @@ public class PlatformSubscriptionService {
                 req.getNotes() != null ? req.getNotes() : "Plan updated by Super Admin");
         auditLogService.record("SUBSCRIPTION", "SUBSCRIPTION_PLAN_CHANGED", "SUBSCRIPTION", String.valueOf(id),
                 sub.getBusinessId(), sub.getBranchId(), "CAFE", oldPlanId, nextPlan.getId(), "SUCCESS");
+        publishSync("SUBSCRIPTION_UPDATED", sub.getBusinessId(), sub.getBranchId(), String.valueOf(id), "UPDATE",
+                "Subscription plan changed to " + nextPlan.getName());
         return getSubscriptionDetail(id).getSubscription();
     }
 
@@ -375,33 +474,78 @@ public class PlatformSubscriptionService {
         recordHistory(sub, nextStatus, sub.getPlanId(), sub.getPlanId(), oldStatus, nextStatus, notes);
         auditLogService.record("SUBSCRIPTION", "SUBSCRIPTION_" + nextStatus, "SUBSCRIPTION", String.valueOf(id),
                 sub.getBusinessId(), sub.getBranchId(), "CAFE", oldStatus, nextStatus, "SUCCESS");
+        publishSync("SUBSCRIPTION_UPDATED", sub.getBusinessId(), sub.getBranchId(), String.valueOf(id), "UPDATE",
+                "Subscription status: " + nextStatus);
         return getSubscriptionDetail(id).getSubscription();
     }
 
     private void enforceTrialEligibility(Long businessId, Long branchId, Long productId) {
-        String policy = settingRepository.findBySettingKey("subscription.trial_policy")
-                .map(PlatformSetting::getSettingValue)
-                .orElse("ONE_PER_BUSINESS_PRODUCT");
-        if ("ONE_PER_BUSINESS_PRODUCT".equalsIgnoreCase(policy)
-                && subscriptionRepository.existsByBusinessIdAndProductIdAndTrialUsedTrue(businessId, productId)) {
-            throw new IllegalArgumentException("Free trial already used for this business under policy " + policy);
-        }
-        if (subscriptionRepository.existsByBranchIdAndProductIdAndTrialUsedTrue(branchId, productId)) {
-            throw new IllegalArgumentException("Free trial already used for this branch.");
+        if (subscriptionRepository.existsByBusinessIdAndProductIdAndTrialUsedTrue(businessId, productId)) {
+            throw new IllegalArgumentException("Free trial already used for this business. Only one free trial is allowed per customer.");
         }
     }
 
+    /**
+     * Returns at most one authoritative subscription per customer (business) so sub-branch records never duplicate customer plans.
+     */
+    public static List<Subscription> selectCustomerSubscriptions(List<Subscription> rawSubs) {
+        Map<Long, Subscription> byBiz = new LinkedHashMap<>();
+        for (Subscription s : rawSubs) {
+            if (s.getBusinessId() == null) continue;
+            Subscription cur = byBiz.get(s.getBusinessId());
+            if (cur == null || compareSubscriptionPriority(s, cur) > 0) {
+                byBiz.put(s.getBusinessId(), s);
+            }
+        }
+        return new ArrayList<>(byBiz.values());
+    }
+
+    private static int compareSubscriptionPriority(Subscription candidate, Subscription current) {
+        int cRank = statusRank(candidate.getStatus());
+        int curRank = statusRank(current.getStatus());
+        if (cRank != curRank) {
+            return Integer.compare(cRank, curRank);
+        }
+        long cId = candidate.getId() != null ? candidate.getId() : 0L;
+        long curId = current.getId() != null ? current.getId() : 0L;
+        return Long.compare(cId, curId);
+    }
+
+    private static int statusRank(String status) {
+        if (status == null) return 0;
+        return switch (status.toUpperCase()) {
+            case "ACTIVE" -> 5;
+            case "TRIAL" -> 4;
+            case "PENDING" -> 3;
+            case "SUSPENDED" -> 2;
+            case "EXPIRED" -> 1;
+            default -> 0;
+        };
+    }
+
     public LocalDateTime computeExpiry(SubscriptionPlan plan, LocalDateTime baseUtc) {
-        if ("LIFETIME".equalsIgnoreCase(plan.getPlanType())) {
+        String pt = plan.getPlanType() != null ? plan.getPlanType().toUpperCase() : "";
+        if ("LIFETIME".equals(pt)) {
             return null;
+        }
+        if (plan.getDurationDays() != null && plan.getDurationDays() > 0 && "TRIAL".equals(pt)) {
+            return baseUtc.plusDays(plan.getDurationDays());
         }
         if (plan.getDurationMonths() != null && plan.getDurationMonths() > 0) {
             return baseUtc.plusMonths(plan.getDurationMonths());
         }
-        int days = plan.getDurationDays() != null && plan.getDurationDays() > 0
-                ? plan.getDurationDays()
-                : getDefaultTrialDays();
-        return baseUtc.plusDays(days);
+        if (plan.getDurationDays() != null && plan.getDurationDays() > 0) {
+            return baseUtc.plusDays(plan.getDurationDays());
+        }
+        int fallbackDays = switch (pt) {
+            case "MONTHLY" -> 30;
+            case "QUARTERLY" -> 90;
+            case "HALF_YEARLY" -> 180;
+            case "YEARLY" -> 365;
+            case "THREE_YEAR" -> 1095;
+            default -> getDefaultTrialDays();
+        };
+        return baseUtc.plusDays(fallbackDays);
     }
 
     public BigDecimal calculatePlanFinalPrice(BigDecimal basePrice, BigDecimal discount, BigDecimal gstRate, boolean taxInclusive) {
@@ -454,12 +598,53 @@ public class PlatformSubscriptionService {
                 .build();
     }
 
+    public static Map<Long, String> resolveCustomerNames(
+            List<CafeBusiness> businesses,
+            List<com.ajalkar.cafe.entity.CafeUser> users
+    ) {
+        Map<Long, String> userFullById = new HashMap<>();
+        Map<Long, String> ownerFullByBizId = new HashMap<>();
+        for (com.ajalkar.cafe.entity.CafeUser u : users) {
+            String full = u.getFullName() != null && !u.getFullName().isBlank() ? u.getFullName().trim() : null;
+            if (full == null) continue;
+            if (u.getId() != null) {
+                userFullById.put(u.getId(), full);
+            }
+            if (u.getBusinessId() != null) {
+                String role = u.getRole() != null ? u.getRole().toUpperCase() : "";
+                if ("ADMIN".equals(role) || "SINGLE_USER".equals(role)) {
+                    ownerFullByBizId.putIfAbsent(u.getBusinessId(), full);
+                }
+            }
+        }
+        Map<Long, String> result = new HashMap<>();
+        for (CafeBusiness b : businesses) {
+            if (b.getId() == null) continue;
+            String cust = b.getOwnerName() != null && !b.getOwnerName().isBlank() ? b.getOwnerName().trim() : null;
+            if (cust == null && b.getOwnerUserId() != null) {
+                cust = userFullById.get(b.getOwnerUserId());
+            }
+            if (cust == null) {
+                cust = ownerFullByBizId.get(b.getId());
+            }
+            if (cust == null && b.getBusinessName() != null && !b.getBusinessName().isBlank()) {
+                cust = b.getBusinessName().trim();
+            }
+            result.put(b.getId(), cust != null ? cust : "Customer #" + b.getId());
+        }
+        return result;
+    }
+
     private PlatformSubscriptionDto.SubscriptionSummary toSubSummary(
             Subscription s,
             Map<Long, String> bizNames,
+            Map<Long, String> customerNames,
             Map<Long, String> branchNames,
             Map<Long, Product> productMap,
-            Map<Long, SubscriptionPlan> planMap
+            Map<Long, SubscriptionPlan> planMap,
+            Map<Long, PlatformPayment> payByIdMap,
+            Map<Long, PlatformPayment> latestPayByBizMap,
+            Map<Long, Long> invoiceByPayIdMap
     ) {
         Product prod = productMap.get(s.getProductId());
         SubscriptionPlan pl = planMap.get(s.getPlanId());
@@ -470,10 +655,21 @@ public class PlatformSubscriptionService {
         } else if (s.getExpiresAtUtc() != null && s.getExpiresAtUtc().isAfter(nowUtc)) {
             daysLeft = ChronoUnit.DAYS.between(nowUtc, s.getExpiresAtUtc());
         }
+        PlatformPayment latestPay = s.getLastPaymentId() != null ? payByIdMap.get(s.getLastPaymentId()) : null;
+        if (latestPay == null && s.getBusinessId() != null) {
+            latestPay = latestPayByBizMap.get(s.getBusinessId());
+        }
+        String rawProof = latestPay != null ? latestPay.getGatewaySignature() : null;
+        String cleanProof = rawProof != null && rawProof.startsWith("SCREENSHOT:")
+                ? rawProof.substring("SCREENSHOT:".length()).trim()
+                : rawProof;
+        Long invId = latestPay != null ? invoiceByPayIdMap.get(latestPay.getId()) : null;
+
         return PlatformSubscriptionDto.SubscriptionSummary.builder()
                 .id(s.getId())
                 .businessId(s.getBusinessId())
                 .businessName(bizNames.getOrDefault(s.getBusinessId(), "Business #" + s.getBusinessId()))
+                .customerName(customerNames.getOrDefault(s.getBusinessId(), bizNames.getOrDefault(s.getBusinessId(), "Customer #" + s.getBusinessId())))
                 .branchId(s.getBranchId())
                 .branchName(branchNames.getOrDefault(s.getBranchId(), "Branch #" + s.getBranchId()))
                 .productId(s.getProductId())
@@ -490,6 +686,15 @@ public class PlatformSubscriptionService {
                 .autoRenew(s.getAutoRenew())
                 .notes(s.getNotes())
                 .createdAt(s.getCreatedAt())
+                .latestPaymentId(latestPay != null ? latestPay.getId() : null)
+                .latestPaymentRef(latestPay != null ? latestPay.getPaymentRef() : null)
+                .latestPaymentAmount(latestPay != null ? latestPay.getTotalAmount() : null)
+                .latestPaymentGateway(latestPay != null ? latestPay.getGateway() : null)
+                .latestPaymentUtr(latestPay != null ? latestPay.getGatewayPaymentId() : null)
+                .latestPaymentStatus(latestPay != null ? latestPay.getStatus() : null)
+                .latestPaymentProof(cleanProof)
+                .latestPaymentScreenshotData(latestPay != null ? latestPay.getScreenshotData() : null)
+                .latestInvoiceId(invId)
                 .build();
     }
 

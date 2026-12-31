@@ -27,4 +27,8 @@ public class RegisterUserRequestDto {
     private String address;
     private String city;
     private String state;
+    private Boolean termsAccepted;
+    private Boolean privacyAccepted;
+    private String legalVersion;
+    private String consentSource;
 }

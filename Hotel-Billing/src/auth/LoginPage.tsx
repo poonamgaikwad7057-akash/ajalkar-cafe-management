@@ -60,8 +60,11 @@ export const LoginPage: React.FC = () => {
   const [password, setPassword] = useState('');
   const [totpCode, setTotpCode] = useState('');
   const [requiresTwoFactor, setRequiresTwoFactor] = useState(false);
+  const [maskedTwoFactorEmail, setMaskedTwoFactorEmail] = useState('');
+  const [resendingOtp, setResendingOtp] = useState(false);
   const [showPassword, setShowPassword] = useState(false);
   const [rememberMe, setRememberMe] = useState(true);
+  const [acceptedPolicies, setAcceptedPolicies] = useState(true);
   const { establishSession } = useSuperAdminAuth();
   useEffect(() => {
     if (searchParams.get('deactivated') === 'true') {
@@ -127,6 +130,10 @@ export const LoginPage: React.FC = () => {
       }, 0);
       return;
     }
+    if (!acceptedPolicies) {
+      showToast('error', 'Please agree to the Privacy Policy and Terms of Use before logging in.');
+      return;
+    }
 
     const normalized = normalizeIdentifier(identifier);
     setLoading(true);
@@ -134,7 +141,8 @@ export const LoginPage: React.FC = () => {
       const res = await login(normalized.value, password, rememberMe, requiresTwoFactor ? totpCode.trim() : undefined);
       if (res?.requiresTwoFactor) {
         setRequiresTwoFactor(true);
-        showToast('info', 'Enter the 6-digit 2FA verification code for your Super Admin account.');
+        setMaskedTwoFactorEmail(res.maskedEmail || 'your registered email');
+        showToast('info', `2-Step Verification code sent to ${res.maskedEmail || 'your registered email'}.`);
         return;
       }
 
@@ -155,6 +163,8 @@ export const LoginPage: React.FC = () => {
             role: saRole,
             userScope: 'PLATFORM',
             active: res.user.active,
+            twoFactorEnabled: false,
+            mustChangePassword: false,
             permissions: (res.user.permissions as any) || ['VIEW', 'CREATE', 'UPDATE', 'DELETE', 'EXPORT', 'MANAGE'],
           },
         });
@@ -339,11 +349,11 @@ export const LoginPage: React.FC = () => {
             <div>
               <div style={{ fontWeight: 700, fontSize: '0.86rem' }}>
                 {searchParams.get('branch')
-                  ? `शाखा "${searchParams.get('branch')}" निष्क्रिय करण्यात आली आहे`
-                  : 'शाखा आउटलेट निष्क्रिय करण्यात आले आहे (Branch Deactivated)'}
+                  ? `शाखा "${searchParams.get('branch')}" ${searchParams.get('reason') === 'suspended' ? 'निलंबित (Suspended)' : 'निष्क्रिय (Deactivated)'} करण्यात आली आहे`
+                  : `शाखा आउटलेट ${searchParams.get('reason') === 'suspended' ? 'निलंबित' : 'निष्क्रिय'} करण्यात आले आहे (Branch Suspended / Deactivated)`}
               </div>
               <div style={{ fontSize: '0.78rem', color: '#B91C1C', marginTop: '3px', lineHeight: 1.4 }}>
-                ही शाखा ॲडमिनद्वारे निष्क्रिय (deactivated) करण्यात आली आहे. या शाखेचे सत्र समाप्त केले असून लॉगिन करण्याची परवानगी नाही.
+                ही शाखा ॲडमिनद्वारे निलंबित (suspended) किंवा निष्क्रिय (deactivated) करण्यात आली आहे. या शाखेचे सत्र समाप्त केले असून लॉगिन करण्याची परवानगी नाही.
               </div>
             </div>
           </div>
@@ -581,21 +591,53 @@ export const LoginPage: React.FC = () => {
             )}
           </div>
 
-          {/* Optional Super Admin 2FA Code */}
+          {/* Optional / Mandatory Email 2-Step Verification OTP Code */}
           {requiresTwoFactor && (
-            <div style={{ marginTop: '4px' }}>
-              <label style={{ display: 'block', fontSize: '0.82rem', fontWeight: 600, color: '#1E293B', marginBottom: '6px' }}>
-                Two-Factor Authenticator Code (6 digits)
-              </label>
+            <div style={{
+              marginTop: '4px',
+              padding: '12px 14px',
+              borderRadius: '8px',
+              background: '#FAF0E4',
+              border: '1.5px solid #C18553',
+            }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '4px' }}>
+                <label style={{ fontSize: '0.82rem', fontWeight: 700, color: '#332218' }}>
+                  2-Step Email Verification Code (6 digits)
+                </label>
+                <button
+                  type="button"
+                  disabled={resendingOtp}
+                  onClick={async () => {
+                    setResendingOtp(true);
+                    try {
+                      const n = normalizeIdentifier(identifier);
+                      const resendRes = await login(n.value, password, rememberMe, undefined);
+                      if (resendRes?.maskedEmail) setMaskedTwoFactorEmail(resendRes.maskedEmail);
+                      showToast('success', `New verification code sent to ${resendRes?.maskedEmail || maskedTwoFactorEmail}.`);
+                    } catch (err: any) {
+                      showToast('error', err?.message || 'Failed to resend code.');
+                    } finally {
+                      setResendingOtp(false);
+                    }
+                  }}
+                  style={{ background: 'none', border: 'none', color: '#8F431A', fontSize: '0.78rem', fontWeight: 700, cursor: 'pointer', textDecoration: 'underline' }}
+                >
+                  {resendingOtp ? 'Sending...' : 'Resend OTP'}
+                </button>
+              </div>
+              <div style={{ fontSize: '0.76rem', color: '#5E4234', marginBottom: '8px' }}>
+                Enter the 6-digit code sent to <strong>{maskedTwoFactorEmail || 'your registered email'}</strong>.
+              </div>
               <input
                 type="text"
                 maxLength={6}
                 required
+                autoFocus
                 className="form-control"
-                style={{ height: '44px', paddingLeft: '14px', borderRadius: '6px', border: '1.5px solid #4F46E5', fontSize: '0.95rem', letterSpacing: '0.2em' }}
-                placeholder="123456"
+                style={{ height: '44px', paddingLeft: '14px', borderRadius: '6px', border: '1.5px solid #8F431A', fontSize: '0.98rem', letterSpacing: '0.25em', background: '#FFFFFF' }}
+                placeholder="000000"
                 value={totpCode}
-                onChange={(e) => setTotpCode(e.target.value)}
+                onChange={(e) => setTotpCode(e.target.value.replace(/\D/g, ''))}
               />
             </div>
           )}
@@ -613,10 +655,61 @@ export const LoginPage: React.FC = () => {
             </label>
           </div>
 
+          {/* Privacy Policy & Terms of Use Consent */}
+          <div style={{ display: 'flex', alignItems: 'center', gap: '9px', marginTop: '2px', userSelect: 'none' }}>
+            <button
+              type="button"
+              role="checkbox"
+              aria-checked={acceptedPolicies}
+              aria-label="I agree to the Privacy Policy and Terms of Use"
+              onClick={() => setAcceptedPolicies(!acceptedPolicies)}
+              style={{
+                width: '17px',
+                height: '17px',
+                borderRadius: '4px',
+                border: acceptedPolicies ? '1.5px solid #8F431A' : '1.5px solid #B5A396',
+                backgroundColor: acceptedPolicies ? '#8F431A' : '#FFFFFF',
+                color: '#FFFFFF',
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                fontSize: '12px',
+                fontWeight: 900,
+                lineHeight: 1,
+                cursor: 'pointer',
+                padding: 0,
+                flexShrink: 0,
+              }}
+            >
+              {acceptedPolicies ? '✓' : ''}
+            </button>
+            <span
+              onClick={() => setAcceptedPolicies(!acceptedPolicies)}
+              style={{ fontSize: '0.84rem', color: '#4A3427', lineHeight: 1.4, cursor: 'pointer' }}
+            >
+              I agree to the{' '}
+              <Link
+                to="/privacy-policy"
+                onClick={(e) => e.stopPropagation()}
+                style={{ color: '#8F431A', fontWeight: 700, textDecoration: 'underline' }}
+              >
+                Privacy Policy
+              </Link>{' '}
+              and{' '}
+              <Link
+                to="/terms-and-conditions"
+                onClick={(e) => e.stopPropagation()}
+                style={{ color: '#8F431A', fontWeight: 700, textDecoration: 'underline' }}
+              >
+                Terms of Use
+              </Link>
+            </span>
+          </div>
+
           {/* Primary Submit Button */}
           <button
             type="submit"
-            disabled={loading || !!validateIdentifier(identifier) || !password || password.length > 64}
+            disabled={loading || !!validateIdentifier(identifier) || !password || password.length > 64 || !acceptedPolicies}
             style={{
               width: '100%',
               padding: '14px',

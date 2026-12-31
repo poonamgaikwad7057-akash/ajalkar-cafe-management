@@ -27,54 +27,9 @@ interface GsapScreenWrapperProps {
 export const GsapScreenWrapper: React.FC<GsapScreenWrapperProps> = ({
   children,
   style,
-  delay = 0,
-  duration = 0.38,
-  ease = 'power3.out',
-  slideDistance = 14,
 }) => {
-  const isFocused = useIsFocused();
-  const opacityAnim = useRef(new Animated.Value(0)).current;
-  const translateYAnim = useRef(new Animated.Value(slideDistance)).current;
-  const scaleAnim = useRef(new Animated.Value(0.988)).current;
-
-  useEffect(() => {
-    if (!isFocused) return;
-
-    opacityAnim.setValue(0);
-    translateYAnim.setValue(slideDistance);
-    scaleAnim.setValue(0.988);
-
-    const proxy = { opacity: 0, y: slideDistance, scale: 0.988 };
-    const tween = gsap.to(proxy, {
-      opacity: 1,
-      y: 0,
-      scale: 1,
-      duration,
-      delay,
-      ease,
-      onUpdate: () => {
-        opacityAnim.setValue(proxy.opacity);
-        translateYAnim.setValue(proxy.y);
-        scaleAnim.setValue(proxy.scale);
-      },
-    });
-
-    return () => {
-      tween.kill();
-    };
-  }, [isFocused, delay, duration, ease, slideDistance]);
-
   return (
-    <Animated.View
-      style={[
-        styles.wrapper,
-        style,
-        {
-          opacity: opacityAnim,
-          transform: [{ translateY: translateYAnim }, { scale: scaleAnim }],
-        },
-      ]}
-    >
+    <Animated.View style={[styles.wrapper, style]}>
       {children}
     </Animated.View>
   );
@@ -95,56 +50,10 @@ interface GsapAnimatedItemProps {
 
 export const GsapAnimatedItem: React.FC<GsapAnimatedItemProps> = ({
   children,
-  index = 0,
-  delay = 0,
-  duration = 0.32,
-  ease = 'back.out(1.25)',
   style,
 }) => {
-  const isFocused = useIsFocused();
-  const opacityAnim = useRef(new Animated.Value(0)).current;
-  const translateYAnim = useRef(new Animated.Value(12)).current;
-  const scaleAnim = useRef(new Animated.Value(0.965)).current;
-
-  useEffect(() => {
-    if (!isFocused) return;
-
-    opacityAnim.setValue(0);
-    translateYAnim.setValue(12);
-    scaleAnim.setValue(0.965);
-
-    const staggerDelay = delay + Math.min(index * 0.035, 0.28);
-    const proxy = { opacity: 0, y: 12, scale: 0.965 };
-
-    const tween = gsap.to(proxy, {
-      opacity: 1,
-      y: 0,
-      scale: 1,
-      duration,
-      delay: staggerDelay,
-      ease,
-      onUpdate: () => {
-        opacityAnim.setValue(proxy.opacity);
-        translateYAnim.setValue(proxy.y);
-        scaleAnim.setValue(proxy.scale);
-      },
-    });
-
-    return () => {
-      tween.kill();
-    };
-  }, [isFocused, index, delay, duration, ease]);
-
   return (
-    <Animated.View
-      style={[
-        style,
-        {
-          opacity: opacityAnim,
-          transform: [{ translateY: translateYAnim }, { scale: scaleAnim }],
-        },
-      ]}
-    >
+    <Animated.View style={style}>
       {children}
     </Animated.View>
   );
@@ -176,35 +85,24 @@ export const GsapPressable: React.FC<GsapPressableProps> = ({
   ...rest
 }) => {
   const scaleAnim = useRef(new Animated.Value(1)).current;
-  const tweenRef = useRef<gsap.core.Tween | null>(null);
 
   const handlePressIn = (e: any) => {
     if (disabled) return;
-    if (tweenRef.current) tweenRef.current.kill();
-
-    const proxy = { s: (scaleAnim as any)._value || 1 };
-    tweenRef.current = gsap.to(proxy, {
-      s: scaleDown,
-      duration: 0.1,
-      ease: 'power2.out',
-      onUpdate: () => scaleAnim.setValue(proxy.s),
-    });
-
+    Animated.timing(scaleAnim, {
+      toValue: scaleDown,
+      duration: 50,
+      useNativeDriver: true,
+    }).start();
     onPressIn?.(e);
   };
 
   const handlePressOut = (e: any) => {
     if (disabled) return;
-    if (tweenRef.current) tweenRef.current.kill();
-
-    const proxy = { s: (scaleAnim as any)._value || scaleDown };
-    tweenRef.current = gsap.to(proxy, {
-      s: 1,
-      duration: 0.26,
-      ease: `back.out(${springBack})`,
-      onUpdate: () => scaleAnim.setValue(proxy.s),
-    });
-
+    Animated.timing(scaleAnim, {
+      toValue: 1,
+      duration: 80,
+      useNativeDriver: true,
+    }).start();
     onPressOut?.(e);
   };
 
@@ -249,17 +147,11 @@ export const GsapPop: React.FC<GsapPopProps> = ({
     }
 
     scaleAnim.setValue(scaleMax);
-    const proxy = { s: scaleMax };
-    const tween = gsap.to(proxy, {
-      s: 1,
-      duration: 0.28,
-      ease: 'back.out(3.5)',
-      onUpdate: () => scaleAnim.setValue(proxy.s),
-    });
-
-    return () => {
-      tween.kill();
-    };
+    Animated.timing(scaleAnim, {
+      toValue: 1,
+      duration: 110,
+      useNativeDriver: true,
+    }).start();
   }, [triggerKey]);
 
   return (
@@ -281,51 +173,9 @@ interface GsapPulseProps {
 
 export const GsapPulse: React.FC<GsapPulseProps> = ({
   children,
-  active = true,
   style,
 }) => {
-  const scaleAnim = useRef(new Animated.Value(1)).current;
-  const opacityAnim = useRef(new Animated.Value(1)).current;
-
-  useEffect(() => {
-    if (!active) {
-      scaleAnim.setValue(1);
-      opacityAnim.setValue(1);
-      return;
-    }
-
-    const proxy = { s: 1, o: 1 };
-    const tween = gsap.to(proxy, {
-      s: 1.05,
-      o: 0.88,
-      duration: 0.9,
-      repeat: -1,
-      yoyo: true,
-      ease: 'sine.inOut',
-      onUpdate: () => {
-        scaleAnim.setValue(proxy.s);
-        opacityAnim.setValue(proxy.o);
-      },
-    });
-
-    return () => {
-      tween.kill();
-    };
-  }, [active]);
-
-  return (
-    <Animated.View
-      style={[
-        style,
-        {
-          opacity: opacityAnim,
-          transform: [{ scale: scaleAnim }],
-        },
-      ]}
-    >
-      {children}
-    </Animated.View>
-  );
+  return <Animated.View style={style}>{children}</Animated.View>;
 };
 
 // ============================================================================
@@ -353,21 +203,18 @@ export const GsapModalContent: React.FC<GsapModalContentProps> = ({
     translateYAnim.setValue(slideFrom);
     opacityAnim.setValue(0);
 
-    const proxy = { y: slideFrom, o: 0 };
-    const tween = gsap.to(proxy, {
-      y: 0,
-      o: 1,
-      duration: 0.36,
-      ease: 'power3.out',
-      onUpdate: () => {
-        translateYAnim.setValue(proxy.y);
-        opacityAnim.setValue(proxy.o);
-      },
-    });
-
-    return () => {
-      tween.kill();
-    };
+    Animated.parallel([
+      Animated.timing(translateYAnim, {
+        toValue: 0,
+        duration: 110,
+        useNativeDriver: true,
+      }),
+      Animated.timing(opacityAnim, {
+        toValue: 1,
+        duration: 110,
+        useNativeDriver: true,
+      }),
+    ]).start();
   }, [visible, slideFrom]);
 
   return (

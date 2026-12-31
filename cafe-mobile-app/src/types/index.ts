@@ -361,6 +361,7 @@ export interface CafeBranch {
   city?: string;
   state?: string;
   phone?: string;
+  email?: string;
   managerName?: string;
   status: 'ACTIVE' | 'INACTIVE';
   createdAt?: string;
@@ -375,6 +376,7 @@ export interface CreateBranchRequest {
   city?: string;
   state?: string;
   phone?: string;
+  email?: string;
   managerName?: string;
   adminUsername?: string;
   adminPassword?: string;

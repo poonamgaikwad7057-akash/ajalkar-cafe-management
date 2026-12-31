@@ -31,13 +31,19 @@ public class PlatformAnalyticsDto {
         private long activeTrials;
         private long expiringSoon7Days;
         private long expiredSubscriptions;
+        private long monthlyPlanCount;
+        private long quarterlyPlanCount;
+        private long halfYearlyPlanCount;
         private long yearlyPlanCount;
         private long threeYearPlanCount;
         private long lifetimePlanCount;
         private BigDecimal todayRevenue;
         private BigDecimal monthlyRevenue;
         private BigDecimal totalRevenue;
+        private BigDecimal filteredRevenue;
+        private long successfulPaymentsCount;
         private long pendingPaymentsCount;
+        private long failedPaymentsCount;
         private BigDecimal totalRefundsAmount;
 
         // 8 Charts

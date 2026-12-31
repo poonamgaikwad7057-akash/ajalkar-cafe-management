@@ -19,6 +19,7 @@ export interface User {
   branchName?: string;
   userRole?: 'ADMIN_OWNER' | 'SINGLE_USER' | string;
   userScope?: 'PLATFORM' | 'BUSINESS' | 'BRANCH' | string;
+  twoFactorEnabled?: boolean;
   permissions?: string[];
 }
 
@@ -31,6 +32,7 @@ export interface CafeBranch {
   city?: string;
   state?: string;
   phone?: string;
+  email?: string;
   managerName?: string;
   status: 'ACTIVE' | 'INACTIVE';
   createdAt?: string;
@@ -45,6 +47,7 @@ export interface CreateBranchRequest {
   city?: string;
   state?: string;
   phone?: string;
+  email?: string;
   managerName?: string;
   adminUsername?: string;
   adminPassword?: string;
@@ -92,6 +95,8 @@ export interface AuthResponse {
   refreshToken?: string;
   tokenType: string;
   requiresTwoFactor?: boolean;
+  twoFactorMethod?: string;
+  maskedEmail?: string;
   user: User;
   business: Business;
 }

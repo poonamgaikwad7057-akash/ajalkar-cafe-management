@@ -9,16 +9,18 @@ import {
   Dimensions,
   Platform,
   Alert,
+  Image,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Feather } from '@expo/vector-icons';
 
-import { gsap } from 'gsap';
 import { useDrawer } from '../context/DrawerContext';
 import { useAuth } from '../context/AuthContext';
 import { navigate, getCurrentRouteName } from '../navigation/navigationRef';
 import { useCafeLanguage } from '../utils/useCafeLanguage';
 import { getTrialInfo } from '../utils/trialUtils';
+import { settingsService, addSettingsChangeListener } from '../services/cafeApi';
+import { useRealTimeSync } from '../services/realTimeSyncService';
 
 const SCREEN_WIDTH = Dimensions.get('window').width;
 const DRAWER_WIDTH = Math.min(Math.round(SCREEN_WIDTH * 0.82), 310);
@@ -48,13 +50,55 @@ interface NavItem {
 
 export const CafeSidebarDrawer: React.FC = () => {
   const insets = useSafeAreaInsets();
-  const { isOpen, closeDrawer } = useDrawer();
-  const { user, isOwner, isSingleUser, isBranchUser, logout, selectedBranchId } = useAuth();
+  const { isOpen, closeDrawer, openNotifDrawer, notifBadgeCount } = useDrawer();
+  const { user, businessId, isOwner, isSingleUser, isBranchUser, logout, selectedBranchId } = useAuth();
   const effectiveBranchId = selectedBranchId != null ? Number(selectedBranchId) : user?.branchId != null ? Number(user.branchId) : 1;
   const isMainBranchAdmin = isOwner && (effectiveBranchId === 1 || !user?.branchId);
-  const canAccessPlans = !isBranchUser;
+  const canAccessPlans = isSingleUser;
   const trial = getTrialInfo(user?.businessId);
   const { language, tr } = useCafeLanguage();
+
+  const [cafeBrandName, setCafeBrandName] = useState<string>((user as any)?.businessName || 'My Cafe');
+  const [cafeLogo, setCafeLogo] = useState<string | null>(null);
+
+  const syncBrandFromSettings = React.useCallback(async () => {
+    try {
+      const cfg = await settingsService.getSettings(businessId || user?.businessId || 1);
+      if (cfg?.restaurantName?.trim()) {
+        setCafeBrandName(cfg.restaurantName.trim());
+      } else if ((user as any)?.businessName) {
+        setCafeBrandName((user as any).businessName);
+      }
+      setCafeLogo(cfg?.logo && cfg.logo.trim() ? cfg.logo.trim() : null);
+    } catch {}
+  }, [businessId, user]);
+
+  useEffect(() => {
+    void syncBrandFromSettings();
+    const unsub = addSettingsChangeListener((cfg) => {
+      if (cfg?.restaurantName?.trim()) {
+        setCafeBrandName(cfg.restaurantName.trim());
+      }
+      if (cfg?.logo !== undefined) {
+        setCafeLogo(cfg.logo && cfg.logo.trim() ? cfg.logo.trim() : null);
+      }
+    });
+    return unsub;
+  }, [syncBrandFromSettings]);
+
+  useEffect(() => {
+    if (isOpen) {
+      void syncBrandFromSettings();
+    }
+  }, [isOpen, syncBrandFromSettings]);
+
+  useRealTimeSync(
+    ['SETTINGS_UPDATED'],
+    () => {
+      void syncBrandFromSettings();
+    },
+    [syncBrandFromSettings]
+  );
 
   const [visible, setVisible] = useState(false);
   const slideAnim = useRef(new Animated.Value(-DRAWER_WIDTH)).current;
@@ -77,69 +121,59 @@ export const CafeSidebarDrawer: React.FC = () => {
       else if (route === 'Reports') setActiveItemId('reports');
       else if (route === 'Purchases' || route === 'Kitchen') setActiveItemId('kitchen');
       else if (route === 'Settings') setActiveItemId('settings');
+      else if (route === 'Support') setActiveItemId('support');
     }
   }, [isOpen]);
 
   useEffect(() => {
     if (isOpen) {
       setVisible(true);
-      const proxy = { x: -DRAWER_WIDTH, alpha: 0 };
-      const tween = gsap.to(proxy, {
-        x: 0,
-        alpha: 1,
-        duration: 0.3,
-        ease: 'power3.out',
-        onUpdate: () => {
-          slideAnim.setValue(proxy.x);
-          backdropAnim.setValue(proxy.alpha);
-        },
-      });
-
-      return () => {
-        tween.kill();
-      };
+      Animated.parallel([
+        Animated.timing(slideAnim, {
+          toValue: 0,
+          duration: 140,
+          useNativeDriver: true,
+        }),
+        Animated.timing(backdropAnim, {
+          toValue: 1,
+          duration: 140,
+          useNativeDriver: true,
+        }),
+      ]).start();
     } else if (visible) {
-      const proxy = { x: 0, alpha: 1 };
-      const tween = gsap.to(proxy, {
-        x: -DRAWER_WIDTH,
-        alpha: 0,
-        duration: 0.22,
-        ease: 'power3.in',
-        onUpdate: () => {
-          slideAnim.setValue(proxy.x);
-          backdropAnim.setValue(proxy.alpha);
-        },
-        onComplete: () => {
-          setVisible(false);
-        },
+      Animated.parallel([
+        Animated.timing(slideAnim, {
+          toValue: -DRAWER_WIDTH,
+          duration: 110,
+          useNativeDriver: true,
+        }),
+        Animated.timing(backdropAnim, {
+          toValue: 0,
+          duration: 110,
+          useNativeDriver: true,
+        }),
+      ]).start(({ finished }) => {
+        if (finished) setVisible(false);
       });
-
-      return () => {
-        tween.kill();
-      };
     }
   }, [isOpen]);
 
   const handleNavigate = (item: NavItem) => {
     setActiveItemId(item.id);
     closeDrawer();
-    setTimeout(() => {
-      if (item.action) {
-        item.action();
-      } else if (item.isTab && item.target) {
-        navigate('MainTabs', { screen: item.target });
-      } else if (item.target) {
-        navigate(item.target);
-      }
-    }, 180);
+    if (item.action) {
+      item.action();
+    } else if (item.isTab && item.target) {
+      navigate('MainTabs', { screen: item.target });
+    } else if (item.target) {
+      navigate(item.target);
+    }
   };
 
   const handleNavigateToAdmin = () => {
     setActiveItemId('owner');
     closeDrawer();
-    setTimeout(() => {
-      navigate('OwnerDashboard');
-    }, 180);
+    navigate('OwnerDashboard');
   };
 
   const handleLogout = () => {
@@ -216,6 +250,12 @@ export const CafeSidebarDrawer: React.FC = () => {
         target: 'Settings',
         isTab: true,
       },
+      {
+        id: 'support',
+        label: tr('Support & Complaints'),
+        icon: 'life-buoy',
+        target: 'Support',
+      },
     ],
     [language, tr]
   );
@@ -261,18 +301,40 @@ export const CafeSidebarDrawer: React.FC = () => {
       >
         {/* Workspace Brand Header */}
         <View style={styles.header}>
-          <View style={styles.brandRow}>
-            <View style={styles.logoBadge}>
-              <Feather name="coffee" size={17} color="#FFFFFF" />
+          <View style={[styles.brandRow, { flex: 1, minWidth: 0 }]}>
+            <View style={[styles.logoBadge, { overflow: 'hidden' }]}>
+              {cafeLogo ? (
+                <Image source={{ uri: cafeLogo }} style={{ width: '100%', height: '100%' }} resizeMode="cover" />
+              ) : (
+                <Feather name="coffee" size={17} color="#FFFFFF" />
+              )}
             </View>
-            <View style={styles.brandTextWrap}>
-              <Text style={styles.brandTitle}>AJALKAR</Text>
-              <Text style={styles.brandSubtitle}>BOUTIQUE CAFÉ</Text>
+            <View style={[styles.brandTextWrap, { flex: 1, minWidth: 0 }]}>
+              <Text style={styles.brandTitle} numberOfLines={1}>
+                {cafeBrandName}
+              </Text>
             </View>
           </View>
-          <TouchableOpacity onPress={closeDrawer} style={styles.closeBtn} activeOpacity={0.7}>
-            <Feather name="x" size={18} color={THEME.textSecondary} />
-          </TouchableOpacity>
+          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+            <TouchableOpacity
+              onPress={openNotifDrawer}
+              style={styles.notifBellBtn}
+              activeOpacity={0.7}
+              accessibilityLabel="Notifications"
+            >
+              <Feather name="bell" size={17} color={THEME.textPrimary} />
+              {notifBadgeCount > 0 && (
+                <View style={styles.notifBadge}>
+                  <Text style={styles.notifBadgeText}>
+                    {notifBadgeCount > 99 ? '99+' : notifBadgeCount}
+                  </Text>
+                </View>
+              )}
+            </TouchableOpacity>
+            <TouchableOpacity onPress={closeDrawer} style={styles.closeBtn} activeOpacity={0.7}>
+              <Feather name="x" size={18} color={THEME.textSecondary} />
+            </TouchableOpacity>
+          </View>
         </View>
 
         {/* Scrollable Area: Top Nav Items + Bottom Footer Pinning */}
@@ -445,6 +507,36 @@ const styles = StyleSheet.create({
     fontWeight: '800',
     color: THEME.textPrimary,
     letterSpacing: -0.2,
+  },
+  notifBellBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 9,
+    backgroundColor: 'rgba(255,255,255,0.08)',
+    borderWidth: 1,
+    borderColor: THEME.borderSubtle,
+    alignItems: 'center',
+    justifyContent: 'center',
+    position: 'relative',
+  },
+  notifBadge: {
+    position: 'absolute',
+    top: -4,
+    right: -4,
+    minWidth: 17,
+    height: 17,
+    borderRadius: 9,
+    backgroundColor: '#EF4444',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 4,
+    borderWidth: 1.5,
+    borderColor: THEME.background,
+  },
+  notifBadgeText: {
+    color: '#FFFFFF',
+    fontSize: 9.5,
+    fontWeight: '800',
   },
   brandSubtitle: {
     fontSize: 10,

@@ -25,5 +25,6 @@ public class UserDto {
     private List<String> roles;
     private String userRole;
     private String userScope;
+    private Boolean twoFactorEnabled;
     private List<String> permissions;
 }

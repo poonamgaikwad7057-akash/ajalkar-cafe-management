@@ -69,6 +69,7 @@ public class PlatformSubscriptionDto {
         private Long id;
         private Long businessId;
         private String businessName;
+        private String customerName;
         private Long branchId;
         private String branchName;
         private Long productId;
@@ -85,6 +86,15 @@ public class PlatformSubscriptionDto {
         private Boolean autoRenew;
         private String notes;
         private LocalDateTime createdAt;
+        private Long latestPaymentId;
+        private String latestPaymentRef;
+        private BigDecimal latestPaymentAmount;
+        private String latestPaymentGateway;
+        private String latestPaymentUtr;
+        private String latestPaymentStatus;
+        private String latestPaymentProof;
+        private String latestPaymentScreenshotData;
+        private Long latestInvoiceId;
     }
 
     @Data
@@ -118,7 +128,6 @@ public class PlatformSubscriptionDto {
     public static class CreateSubscriptionRequest {
         @NotNull(message = "Business ID is required")
         private Long businessId;
-        @NotNull(message = "Branch ID is required")
         private Long branchId;
         @NotNull(message = "Plan ID is required")
         private Long planId;

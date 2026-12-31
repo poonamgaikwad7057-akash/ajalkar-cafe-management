@@ -14,6 +14,7 @@ import {
   Image,
 } from 'react-native';
 import { Feather } from '@expo/vector-icons';
+import { RupeeAwareIcon, CafeIconName } from './RupeeAwareIcon';
 import { CafeBill, CafeSettingsConfig, CafePaymentMethodConfig, PaymentMethod } from '../types';
 import { COLORS, FONT_SIZES, RADIUS, SHADOWS, SPACING } from '../theme/cafeTheme';
 import { billService, paymentService, tableService, orderService } from '../services/cafeApi';
@@ -74,6 +75,7 @@ export const SettleBillModal: React.FC<SettleBillModalProps> = ({
   const [cashTendered, setCashTendered] = useState<string>('');
   const [transactionRef, setTransactionRef] = useState<string>('');
   const [paymentNotes, setPaymentNotes] = useState<string>('');
+  const [showDiscountBox, setShowDiscountBox] = useState<boolean>(false);
 
   // Processing state
   const [isProcessing, setIsProcessing] = useState<boolean>(false);
@@ -255,10 +257,10 @@ export const SettleBillModal: React.FC<SettleBillModalProps> = ({
       if (active.length > 0) {
         return active.map((m) => {
           const lower = m.name.toLowerCase();
-          let icon: keyof typeof Feather.glyphMap = 'tag';
+          let icon: CafeIconName = 'tag';
           let methodId: string = m.id || m.name.toUpperCase().replace(/\s+/g, '_');
           if (lower.includes('cash')) {
-            icon = 'dollar-sign';
+            icon = 'currency-rupee';
           } else if (lower.includes('upi') || lower.includes('qr')) {
             icon = 'smartphone';
           } else if (lower.includes('card') || lower.includes('pos')) {
@@ -279,9 +281,9 @@ export const SettleBillModal: React.FC<SettleBillModalProps> = ({
       if (filteredLegacy.length > 0) {
         return filteredLegacy.map((name) => {
           const lower = name.toLowerCase();
-          let icon: keyof typeof Feather.glyphMap = 'tag';
+          let icon: CafeIconName = 'tag';
           let methodId = name.toUpperCase().replace(/\s+/g, '_');
-          if (lower.includes('cash')) icon = 'dollar-sign';
+          if (lower.includes('cash')) icon = 'currency-rupee';
           else if (lower.includes('upi') || lower.includes('qr')) icon = 'smartphone';
           else if (lower.includes('card') || lower.includes('pos')) icon = 'credit-card';
           return { id: methodId, label: name, icon };
@@ -291,7 +293,7 @@ export const SettleBillModal: React.FC<SettleBillModalProps> = ({
 
     // Default fallback
     return [
-      { id: 'CASH', label: 'Cash in Till', icon: 'dollar-sign' as const },
+      { id: 'CASH', label: 'Cash in Till', icon: 'currency-rupee' as const },
       { id: 'UPI', label: 'UPI / QR Code', icon: 'smartphone' as const },
       { id: 'CARD', label: 'Card (POS Machine)', icon: 'credit-card' as const },
     ];
@@ -677,19 +679,28 @@ export const SettleBillModal: React.FC<SettleBillModalProps> = ({
               </View>
             </View>
 
-            {/* Special Discount Manager */}
-            <View style={styles.discountManager}>
+            {/* Compact Collapsible Discount Manager */}
+            <View style={[styles.discountManager, !showDiscountBox && { paddingVertical: 10 }]}>
               <View style={styles.dmHeader}>
-                <View style={styles.dmTitleRow}>
-                  <Feather name="tag" size={16} color="#9B620C" />
-                  <Text style={styles.dmTitle}>{tr('Special Discount / Concession')}</Text>
-                </View>
+                <TouchableOpacity
+                  onPress={() => setShowDiscountBox((v) => !v)}
+                  style={styles.dmTitleRow}
+                  activeOpacity={0.7}
+                >
+                  <Feather name="tag" size={15} color="#9B620C" />
+                  <Text style={styles.dmTitle}>
+                    {showDiscountBox ? tr('Hide Discount') : tr('Add Discount (Optional)')}
+                  </Text>
+                </TouchableOpacity>
                 {computed.discountAmount > 0 ? (
                   <View style={styles.savedBadge}>
                     <Text style={styles.savedBadgeText}>- ₹{computed.discountAmount.toFixed(2)} {tr('Saved')}</Text>
                   </View>
                 ) : null}
               </View>
+
+              {showDiscountBox ? (
+                <>
 
               {/* Mode Switcher + Value Input */}
               <View style={styles.dmInputsRow}>
@@ -753,21 +764,22 @@ export const SettleBillModal: React.FC<SettleBillModalProps> = ({
                 ) : null}
               </View>
 
-              {/* Reason / Remarks Input */}
               <TextInput
                 style={styles.reasonInput}
-                placeholder={tr("Reason (e.g. Loyal Customer, Staff Concession, Festival Offer)")}
+                placeholder={tr("Reason (optional)")}
                 placeholderTextColor="#A8998C"
                 value={discountReason}
                 onChangeText={setDiscountReason}
               />
+                </>
+              ) : null}
             </View>
 
             {/* Payment Method Selector */}
             <View style={styles.methodSection}>
               <View style={styles.methodTitleRow}>
                 <Feather name="credit-card" size={16} color="#332218" />
-                <Text style={styles.methodTitle}>{tr('Select Payment Method Tag *')}</Text>
+                <Text style={styles.methodTitle}>{tr('Payment Method *')}</Text>
               </View>
 
               <View style={styles.methodGrid}>
@@ -779,7 +791,7 @@ export const SettleBillModal: React.FC<SettleBillModalProps> = ({
                       style={[styles.methodTag, isSelected && styles.methodTagActive]}
                       onPress={() => setSelectedMethod(m.id as PaymentMethod)}
                     >
-                      <Feather
+                      <RupeeAwareIcon
                         name={m.icon}
                         size={15}
                         color={isSelected ? '#FFFFFF' : '#332218'}
@@ -834,112 +846,7 @@ export const SettleBillModal: React.FC<SettleBillModalProps> = ({
                   <Text style={styles.changeReturnVal}>₹{Math.round(changeReturn)}</Text>
                 </View>
               </View>
-            ) : isUpi ? (
-              <View style={styles.upiContextBox}>
-                <View style={styles.upiRow}>
-                  <Feather name="smartphone" size={24} color="#1D4ED8" />
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.upiTitle}>{tr('Scan Dynamic UPI QR')}</Text>
-                    {hasConfiguredUpi ? (
-                      <>
-                        <Text style={styles.upiSub}>
-                          VPA: {configuredUpiId}
-                        </Text>
-                        {settings?.accountHolderName ? (
-                          <Text style={[styles.upiSub, { color: '#475569', fontSize: 11, marginTop: 1 }]}>
-                            Payee: {settings.accountHolderName}
-                          </Text>
-                        ) : null}
-                        {settings?.bankName ? (
-                          <Text style={[styles.upiSub, { color: '#64748B', fontSize: 10, marginTop: 1 }]}>
-                            Bank: {settings.bankName}
-                          </Text>
-                        ) : null}
-                      </>
-                    ) : (
-                      <Text style={[styles.upiSub, { color: '#EA580C', fontSize: 11 }]}>
-                        {tr('UPI ID not configured')}
-                      </Text>
-                    )}
-                  </View>
-                </View>
-
-                {hasConfiguredUpi ? (
-                  <TouchableOpacity
-                    activeOpacity={0.82}
-                    onPress={() => setIsQrZoomed(true)}
-                    style={{ alignItems: 'center', marginVertical: 6 }}
-                  >
-                    <View style={{
-                      position: 'relative',
-                      padding: 6,
-                      backgroundColor: '#FFFFFF',
-                      borderRadius: 10,
-                      borderWidth: 1.5,
-                      borderColor: '#BFDBFE',
-                      shadowColor: '#1E3A8A',
-                      shadowOffset: { width: 0, height: 2 },
-                      shadowOpacity: 0.1,
-                      shadowRadius: 4,
-                      elevation: 2,
-                    }}>
-                      <Image
-                        source={{
-                          uri: `https://api.qrserver.com/v1/create-qr-code/?size=180x180&data=${encodeURIComponent(
-                            `upi://pay?pa=${configuredUpiId}&pn=${encodeURIComponent(settings?.accountHolderName || settings?.restaurantName || 'Cafe')}&am=${computed.grandTotal.toFixed(2)}&cu=INR`
-                          )}`,
-                        }}
-                        style={{ width: 130, height: 130, borderRadius: 6, backgroundColor: '#FFFFFF' }}
-                        resizeMode="contain"
-                      />
-                      <View style={{
-                        position: 'absolute',
-                        bottom: 8,
-                        right: 8,
-                        backgroundColor: 'rgba(30, 58, 138, 0.85)',
-                        borderRadius: 10,
-                        padding: 4,
-                      }}>
-                        <Feather name="maximize-2" size={12} color="#FFFFFF" />
-                      </View>
-                    </View>
-                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 4 }}>
-                      <Feather name="zoom-in" size={12} color="#2563EB" />
-                      <Text style={{ fontSize: 11, color: '#2563EB', fontWeight: '700' }}>
-                        {tr('Tap QR to enlarge')}
-                      </Text>
-                    </View>
-                  </TouchableOpacity>
-                ) : (
-                  <View style={{
-                    padding: 12,
-                    borderRadius: 10,
-                    backgroundColor: '#FFF7ED',
-                    borderWidth: 1,
-                    borderColor: '#FDBA74',
-                    borderStyle: 'dashed',
-                    alignItems: 'center',
-                    marginVertical: 6,
-                    gap: 4,
-                  }}>
-                    <Feather name="alert-triangle" size={24} color="#EA580C" />
-                    <Text style={{ fontSize: 12, fontWeight: '700', color: '#9A3412', textAlign: 'center' }}>
-                      {tr('Bank Details / UPI Not Configured')}
-                    </Text>
-                    <Text style={{ fontSize: 11, color: '#7C2D12', textAlign: 'center', lineHeight: 15 }}>
-                      {tr('Please configure your UPI ID & Bank Details in Settings to enable customer QR payments.')}
-                    </Text>
-                  </View>
-                )}
-                <TextInput
-                  style={styles.refInput}
-                  placeholder={tr("Txn / UPI UTR Ref (Optional)")}
-                  placeholderTextColor="#A8998C"
-                  value={transactionRef}
-                  onChangeText={setTransactionRef}
-                />
-              </View>
-            ) : (
+            ) : isUpi ? null : (
               <View style={styles.cardContextBox}>
                 <TextInput
                   style={styles.refInput}
@@ -950,18 +857,6 @@ export const SettleBillModal: React.FC<SettleBillModalProps> = ({
                 />
               </View>
             )}
-
-            {/* Settlement Notes */}
-            <View style={styles.notesBox}>
-              <Text style={styles.notesLabel}>{tr('Settlement Notes (Optional)')}</Text>
-              <TextInput
-                style={styles.notesInput}
-                placeholder={tr("e.g. Split with table guest, tips, discount note...")}
-                placeholderTextColor="#A8998C"
-                value={paymentNotes}
-                onChangeText={setPaymentNotes}
-              />
-            </View>
 
             {/* Error message */}
             {validationError ? (
@@ -1009,105 +904,6 @@ export const SettleBillModal: React.FC<SettleBillModalProps> = ({
           </View>
         </View>
       </View>
-
-      {/* Enlarged Fullscreen UPI QR Modal */}
-      <Modal
-        visible={isQrZoomed}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setIsQrZoomed(false)}
-      >
-        <TouchableOpacity
-          style={styles.qrZoomBackdrop}
-          activeOpacity={1}
-          onPress={() => setIsQrZoomed(false)}
-        >
-          <TouchableOpacity
-            activeOpacity={1}
-            style={styles.qrZoomCard}
-            onPress={(e) => e.stopPropagation()}
-          >
-            <View style={styles.qrZoomHeader}>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.qrZoomTitle}>{settings?.restaurantName || 'Cafe POS'}</Text>
-                <Text style={styles.qrZoomSubtitle}>Scan via PhonePe, Google Pay, Paytm, BHIM</Text>
-              </View>
-              <TouchableOpacity
-                onPress={() => setIsQrZoomed(false)}
-                style={styles.qrZoomCloseBtn}
-                hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
-              >
-                <Feather name="x" size={20} color="#334155" />
-              </TouchableOpacity>
-            </View>
-
-            <View style={styles.qrZoomAmountBox}>
-              <Text style={styles.qrZoomAmountLabel}>Amount to Pay</Text>
-              <Text style={styles.qrZoomAmountVal}>₹{computed.grandTotal.toFixed(2)}</Text>
-            </View>
-
-            {hasConfiguredUpi ? (
-              <>
-                <View style={styles.qrZoomImageWrapper}>
-                  <Image
-                    source={{
-                      uri: `https://api.qrserver.com/v1/create-qr-code/?size=320x320&data=${encodeURIComponent(
-                        `upi://pay?pa=${configuredUpiId}&pn=${encodeURIComponent(settings?.accountHolderName || settings?.restaurantName || 'Cafe')}&am=${computed.grandTotal.toFixed(2)}&cu=INR`
-                      )}`,
-                    }}
-                    style={styles.qrZoomImage}
-                    resizeMode="contain"
-                  />
-                </View>
-
-                <View style={styles.qrZoomDetailsBox}>
-                  <Text style={styles.qrZoomVpaText}>
-                    UPI ID: <Text style={{ fontWeight: '700', color: '#1E293B' }}>{configuredUpiId}</Text>
-                  </Text>
-                  {settings?.accountHolderName ? (
-                    <Text style={styles.qrZoomPayeeText}>
-                      Payee: <Text style={{ fontWeight: '600', color: '#334155' }}>{settings.accountHolderName}</Text>
-                    </Text>
-                  ) : null}
-                  {settings?.bankName ? (
-                    <Text style={styles.qrZoomBankText}>
-                      Bank: {settings.bankName}
-                    </Text>
-                  ) : null}
-                </View>
-              </>
-            ) : (
-              <View style={{
-                padding: 20,
-                borderRadius: 14,
-                backgroundColor: '#FFF7ED',
-                borderWidth: 1.5,
-                borderColor: '#FDBA74',
-                borderStyle: 'dashed',
-                alignItems: 'center',
-                marginVertical: 16,
-                gap: 8,
-              }}>
-                <Feather name="alert-triangle" size={36} color="#EA580C" />
-                <Text style={{ fontSize: 14, fontWeight: '800', color: '#9A3412', textAlign: 'center' }}>
-                  {tr('Bank Details / UPI Not Configured')}
-                </Text>
-                <Text style={{ fontSize: 12, color: '#7C2D12', textAlign: 'center', lineHeight: 17 }}>
-                  {tr('Default QR is disabled. Please configure your UPI ID and Bank Details in Settings to enable dynamic customer QR payments.')}
-                </Text>
-              </View>
-            )}
-
-            <TouchableOpacity
-              style={styles.qrZoomDismissBtn}
-              onPress={() => setIsQrZoomed(false)}
-            >
-              <Feather name="check" size={16} color="#FFFFFF" style={{ marginRight: 6 }} />
-              <Text style={styles.qrZoomDismissBtnText}>Done / Close</Text>
-            </TouchableOpacity>
-          </TouchableOpacity>
-        </TouchableOpacity>
-      </Modal>
     </Modal>
   );
 };

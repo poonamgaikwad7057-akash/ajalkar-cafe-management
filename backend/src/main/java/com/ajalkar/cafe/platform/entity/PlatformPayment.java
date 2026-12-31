@@ -50,6 +50,9 @@ public class PlatformPayment {
     @Column(name = "gateway_signature", length = 255)
     private String gatewaySignature;
 
+    @Column(name = "screenshot_data", columnDefinition = "NVARCHAR(MAX)")
+    private String screenshotData;
+
     @Builder.Default
     @Column(name = "base_amount", nullable = false, precision = 12, scale = 2)
     private BigDecimal baseAmount = BigDecimal.ZERO;
@@ -96,6 +99,16 @@ public class PlatformPayment {
 
     @Column(name = "failure_reason", length = 500)
     private String failureReason;
+
+    @Column(name = "payment_method", length = 50)
+    private String paymentMethod;
+
+    @Column(name = "razorpay_status", length = 40)
+    private String razorpayStatus;
+
+    @Builder.Default
+    @Column(name = "is_renewal", nullable = false)
+    private Boolean isRenewal = false;
 
     @Column(name = "paid_at_utc")
     private LocalDateTime paidAtUtc;

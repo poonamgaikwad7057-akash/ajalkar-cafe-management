@@ -4,6 +4,7 @@ import com.ajalkar.cafe.dto.ApiResponse;
 import com.ajalkar.cafe.platform.dto.PlatformOperationsDto;
 import com.ajalkar.cafe.platform.service.PlatformSettingsService;
 import com.ajalkar.cafe.platform.service.PlatformSupportService;
+import com.ajalkar.cafe.platform.service.SuperAdminMonthlyBackupService;
 import com.ajalkar.cafe.security.SecurityUtils;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -24,6 +25,7 @@ public class PlatformOperationsController {
 
     private final PlatformSupportService supportService;
     private final PlatformSettingsService settingsService;
+    private final SuperAdminMonthlyBackupService monthlyBackupService;
 
     // --- Support Tickets (Super Admin) ---
     @GetMapping("/api/superadmin/support/tickets")
@@ -113,6 +115,20 @@ public class PlatformOperationsController {
                 supportService.listNotifications(businessId, page, size)));
     }
 
+    @PatchMapping("/api/superadmin/notifications/{id}/read")
+    public ResponseEntity<ApiResponse<Void>> markSuperAdminNotificationRead(@PathVariable Long id) {
+        SecurityUtils.requirePlatformRoles("SUPER_ADMIN", "PLATFORM_ADMIN", "PLATFORM_SUPPORT", "PLATFORM_FINANCE", "PLATFORM_ANALYST");
+        supportService.markNotificationRead(id, null);
+        return ResponseEntity.ok(ApiResponse.ok("Notification marked as read", null));
+    }
+
+    @PatchMapping("/api/superadmin/notifications/read-all")
+    public ResponseEntity<ApiResponse<Map<String, Object>>> markAllSuperAdminNotificationsRead() {
+        SecurityUtils.requirePlatformRoles("SUPER_ADMIN", "PLATFORM_ADMIN", "PLATFORM_SUPPORT", "PLATFORM_FINANCE", "PLATFORM_ANALYST");
+        int updated = supportService.markAllNotificationsRead();
+        return ResponseEntity.ok(ApiResponse.ok("All notifications marked as read", Map.of("updatedCount", updated)));
+    }
+
     @PostMapping("/api/superadmin/notifications/broadcast")
     public ResponseEntity<ApiResponse<Map<String, Object>>> broadcast(
             @Valid @RequestBody PlatformOperationsDto.BroadcastNotificationRequest req
@@ -187,5 +203,41 @@ public class PlatformOperationsController {
     @GetMapping("/api/platform/maintenance-status")
     public ResponseEntity<ApiResponse<Map<String, Object>>> getMaintenanceStatus() {
         return ResponseEntity.ok(ApiResponse.ok("Maintenance status fetched", settingsService.getMaintenanceStatus()));
+    }
+
+    // --- On-Download Complete Super Admin Backup ---
+    @GetMapping("/api/superadmin/backup/status")
+    public ResponseEntity<ApiResponse<Map<String, Object>>> getBackupScheduleStatus() {
+        SecurityUtils.requirePlatformRoles("SUPER_ADMIN", "PLATFORM_ADMIN", "PLATFORM_FINANCE", "PLATFORM_ANALYST");
+        return ResponseEntity.ok(ApiResponse.ok("Backup email status fetched", monthlyBackupService.getBackupScheduleStatus()));
+    }
+
+    @PutMapping("/api/superadmin/backup/retention")
+    public ResponseEntity<ApiResponse<Map<String, Object>>> updateBackupRetention(
+            @RequestBody Map<String, String> body
+    ) {
+        SecurityUtils.requirePlatformRoles("SUPER_ADMIN");
+        return ResponseEntity.ok(ApiResponse.ok("Backup retention updated",
+                monthlyBackupService.updateRetentionDays(body != null ? body.get("retentionDays") : null)));
+    }
+
+    @GetMapping("/api/superadmin/backup/download")
+    public ResponseEntity<byte[]> downloadCompleteBackup(
+            @RequestParam(defaultValue = "EXCEL") String format
+    ) {
+        SecurityUtils.requirePlatformRoles("SUPER_ADMIN", "PLATFORM_ADMIN", "PLATFORM_FINANCE", "PLATFORM_ANALYST");
+        SuperAdminMonthlyBackupService.GeneratedBackupFile file = monthlyBackupService.generateFullBackupFile(format);
+        return ResponseEntity.ok()
+                .header("Content-Disposition", "attachment; filename=\"" + file.filename() + "\"")
+                .header("Content-Type", file.contentType())
+                .body(file.bytes());
+    }
+
+    @PostMapping("/api/superadmin/backup/send-email")
+    public ResponseEntity<ApiResponse<Map<String, Object>>> triggerBackupEmailNow(
+            @RequestParam(required = false) String format
+    ) {
+        SecurityUtils.requirePlatformRoles("SUPER_ADMIN", "PLATFORM_ADMIN");
+        return ResponseEntity.ok(ApiResponse.ok("Backup emailed to registered email", monthlyBackupService.executeAndEmailBackup(true, format)));
     }
 }

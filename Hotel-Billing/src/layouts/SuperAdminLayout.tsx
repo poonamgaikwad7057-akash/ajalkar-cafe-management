@@ -3,7 +3,6 @@ import { NavLink, Outlet, useNavigate } from 'react-router-dom';
 import {
   LayoutDashboard,
   Building2,
-  GitBranch,
   CreditCard,
   Layers,
   Users,
@@ -13,14 +12,15 @@ import {
   LogOut,
   Menu,
   X,
-  ShieldCheck,
+  Coffee,
   KeyRound,
   Bell,
   DatabaseBackup,
 } from 'lucide-react';
 import { useSuperAdminAuth } from '../context/SuperAdminAuthContext';
 import { superAdminApi } from '../services/superAdminApi';
-import { useSuperAdminRealtimeEngine } from '../services/superAdminSync';
+import { notifySuperAdminSync, useSuperAdminRealtimeEngine } from '../services/superAdminSync';
+import { isSuperAdminNotifRead, resolveSuperAdminNotificationTarget } from '../pages/superadmin/components/SuperAdminUI';
 import { useToast } from '../context/ToastContext';
 import '../pages/superadmin/superadmin.css';
 
@@ -34,7 +34,6 @@ interface SidebarItem {
 const SIDEBAR_ITEMS: SidebarItem[] = [
   { label: 'Dashboard', to: '/superadmin/dashboard', icon: <LayoutDashboard size={18} /> },
   { label: 'Business Management', to: '/superadmin/businesses', icon: <Building2 size={18} /> },
-  { label: 'Branch Management', to: '/superadmin/branches', icon: <GitBranch size={18} /> },
   { label: 'Subscription Management', to: '/superadmin/subscriptions', icon: <Layers size={18} /> },
   { label: 'Payment & Finance', to: '/superadmin/payments', icon: <CreditCard size={18} /> },
   { label: 'User & Role Management', to: '/superadmin/users', icon: <Users size={18} /> },
@@ -51,10 +50,10 @@ export const SuperAdminLayout: React.FC = () => {
   const navigate = useNavigate();
 
   const [isMobile, setIsMobile] = useState<boolean>(() =>
-    typeof window !== 'undefined' ? window.innerWidth < 960 : false
+    typeof window !== 'undefined' ? window.innerWidth < 640 : false
   );
   const [sidebarOpen, setSidebarOpen] = useState<boolean>(() =>
-    typeof window !== 'undefined' ? window.innerWidth >= 960 : true
+    typeof window !== 'undefined' ? window.innerWidth >= 640 : true
   );
   const [securityModalOpen, setSecurityModalOpen] = useState(false);
   const [currentPassword, setCurrentPassword] = useState('');
@@ -95,7 +94,7 @@ export const SuperAdminLayout: React.FC = () => {
 
   React.useEffect(() => {
     const onResize = () => {
-      const mobile = window.innerWidth < 960;
+      const mobile = window.innerWidth < 640;
       setIsMobile(mobile);
       if (!mobile) {
         setSidebarOpen(true);
@@ -139,33 +138,35 @@ export const SuperAdminLayout: React.FC = () => {
           className="sa-sidebar"
           style={{
             position: isMobile ? 'fixed' : 'sticky',
+            height: '100dvh',
             boxShadow: isMobile ? '6px 0 24px rgba(15,23,42,0.35)' : undefined,
           }}
         >
           <div style={{
             padding: '16px 18px',
-            borderBottom: '1px solid rgba(148, 163, 184, 0.16)',
+            borderBottom: '1px solid rgba(255, 255, 255, 0.10)',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
           }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: '11px' }}>
               <div style={{
-                width: '38px',
-                height: '38px',
+                width: '36px',
+                height: '36px',
                 borderRadius: '10px',
-                background: 'linear-gradient(135deg, #4F46E5, #2563EB)',
+                background: 'rgba(255, 255, 255, 0.10)',
+                border: '1px solid rgba(255, 255, 255, 0.16)',
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
-                color: '#fff',
+                color: '#FFFFFF',
                 flexShrink: 0,
               }}>
-                <ShieldCheck size={21} />
+                <Coffee size={20} />
               </div>
               <div>
-                <div style={{ fontSize: '16px', fontWeight: 700, color: '#FFFFFF', lineHeight: 1.2 }}>AJALKAR SAAS</div>
-                <div style={{ fontSize: '13px', color: '#CBD5E1', marginTop: '2px' }}>Super Admin Console</div>
+                <div style={{ fontSize: '15.5px', fontWeight: 700, color: '#FFFFFF', lineHeight: 1.2, letterSpacing: '0.02em' }}>AJALKAR SAAS</div>
+                <div style={{ fontSize: '12.5px', color: '#B7CAE6', marginTop: '2px' }}>Super Admin Console</div>
               </div>
             </div>
             {isMobile && (
@@ -206,7 +207,7 @@ export const SuperAdminLayout: React.FC = () => {
             ))}
         </nav>
 
-        <div style={{ padding: '12px 14px', borderTop: '1px solid rgba(148, 163, 184, 0.16)' }}>
+        <div style={{ padding: '12px 14px', borderTop: '1px solid rgba(255, 255, 255, 0.10)' }}>
           <button
             type="button"
             onClick={() => setSecurityModalOpen(true)}
@@ -216,12 +217,12 @@ export const SuperAdminLayout: React.FC = () => {
               alignItems: 'center',
               gap: '9px',
               padding: '9px 12px',
-              borderRadius: '8px',
-              border: '1px solid rgba(148, 163, 184, 0.24)',
-              background: 'rgba(255,255,255,0.06)',
-              color: '#F1F5F9',
-              fontSize: '14px',
-              fontWeight: 500,
+              borderRadius: '10px',
+              border: '1px solid rgba(255, 255, 255, 0.14)',
+              background: 'rgba(255, 255, 255, 0.08)',
+              color: '#FFFFFF',
+              fontSize: '13.5px',
+              fontWeight: 600,
               cursor: 'pointer',
               marginBottom: '8px',
             }}
@@ -238,11 +239,11 @@ export const SuperAdminLayout: React.FC = () => {
               alignItems: 'center',
               gap: '9px',
               padding: '9px 12px',
-              borderRadius: '8px',
-              border: 'none',
-              background: 'rgba(239, 68, 68, 0.18)',
-              color: '#FECACA',
-              fontSize: '14px',
+              borderRadius: '10px',
+              border: '1px solid rgba(255, 255, 255, 0.12)',
+              background: 'rgba(255, 255, 255, 0.06)',
+              color: '#E2ECFA',
+              fontSize: '13.5px',
               fontWeight: 600,
               cursor: 'pointer',
             }}
@@ -265,11 +266,11 @@ export const SuperAdminLayout: React.FC = () => {
               type="button"
               onClick={() => setSidebarOpen((o) => !o)}
               title="Toggle Sidebar"
-              style={{ background: 'none', border: '1px solid #CBD5E1', borderRadius: '8px', padding: '8px', cursor: 'pointer', color: '#1E293B', display: 'flex', alignItems: 'center', flexShrink: 0 }}
+              style={{ background: '#FFFFFF', border: '1px solid #DFD7C4', borderRadius: '8px', padding: '8px', cursor: 'pointer', color: '#0F274D', display: 'flex', alignItems: 'center', flexShrink: 0 }}
             >
               <Menu size={19} />
             </button>
-            <span style={{ fontSize: '16px', fontWeight: 600, color: '#0F172A', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+            <span style={{ fontSize: '16px', fontWeight: 700, color: '#0F274D', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
               Centralized Cafe SaaS Administration
             </span>
           </div>
@@ -286,40 +287,43 @@ export const SuperAdminLayout: React.FC = () => {
                 }}
                 style={{
                   position: 'relative',
-                  background: '#F8FAFC',
-                  border: '1px solid #CBD5E1',
+                  background: '#FFFFFF',
+                  border: '1px solid #DFD7C4',
                   borderRadius: '10px',
                   padding: '8px',
                   cursor: 'pointer',
-                  color: '#1E293B',
+                  color: '#0F274D',
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center',
                 }}
               >
                 <Bell size={19} />
-                {notifications.filter((n) => !n.read && !n.isRead).length > 0 && (
-                  <span
-                    style={{
-                      position: 'absolute',
-                      top: '-5px',
-                      right: '-5px',
-                      minWidth: '18px',
-                      height: '18px',
-                      padding: '0 5px',
-                      borderRadius: '999px',
-                      background: '#DC2626',
-                      color: '#FFFFFF',
-                      fontSize: '11px',
-                      fontWeight: 700,
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                    }}
-                  >
-                    {notifications.filter((n) => !n.read && !n.isRead).length}
-                  </span>
-                )}
+                {(() => {
+                  const unreadCount = notifications.filter((n) => !isSuperAdminNotifRead(n)).length;
+                  return unreadCount > 0 ? (
+                    <span
+                      style={{
+                        position: 'absolute',
+                        top: '-5px',
+                        right: '-5px',
+                        minWidth: '18px',
+                        height: '18px',
+                        padding: '0 5px',
+                        borderRadius: '999px',
+                        background: '#DC2626',
+                        color: '#FFFFFF',
+                        fontSize: '11px',
+                        fontWeight: 700,
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                      }}
+                    >
+                      {unreadCount}
+                    </span>
+                  ) : null;
+                })()}
               </button>
 
               {notiOpen && (
@@ -353,23 +357,6 @@ export const SuperAdminLayout: React.FC = () => {
                     <span style={{ fontSize: '14px', fontWeight: 700, color: '#0F172A' }}>
                       Notifications ({notifications.length})
                     </span>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setNotiOpen(false);
-                        navigate('/superadmin/notifications');
-                      }}
-                      style={{
-                        background: 'none',
-                        border: 'none',
-                        color: '#4F46E5',
-                        fontSize: '12.5px',
-                        fontWeight: 700,
-                        cursor: 'pointer',
-                      }}
-                    >
-                      View All
-                    </button>
                   </div>
 
                   <div style={{ overflowY: 'auto', maxHeight: '315px' }}>
@@ -379,22 +366,27 @@ export const SuperAdminLayout: React.FC = () => {
                       </div>
                     ) : (
                       notifications.map((n) => {
-                        const unread = !n.read && !n.isRead;
+                        const unread = !isSuperAdminNotifRead(n);
+                        const target = resolveSuperAdminNotificationTarget(n);
                         return (
                           <button
                             key={n.id}
                             type="button"
                             onClick={() => {
                               setNotiOpen(false);
-                              navigate('/superadmin/notifications');
+                              if (unread) {
+                                setNotifications((prev) => prev.map((it) => (it.id === n.id ? { ...it, deliveryStatus: 'READ', readAtUtc: new Date().toISOString() } : it)));
+                                void superAdminApi.patch(`/superadmin/notifications/${n.id}/read`).then(() => notifySuperAdminSync('BUSINESS_UPDATED')).catch(() => {});
+                              }
+                              navigate(target.route, target.state ? { state: target.state } : undefined);
                             }}
                             style={{
                               width: '100%',
                               textAlign: 'left',
                               padding: '11px 14px',
                               border: 'none',
-                              borderBottom: '1px solid #F1F5F9',
-                              background: unread ? '#EEF2FF' : '#FFFFFF',
+                              borderBottom: '1px solid #EFEADF',
+                              background: unread ? '#EBF1FA' : '#FFFFFF',
                               cursor: 'pointer',
                               display: 'flex',
                               flexDirection: 'column',
@@ -402,14 +394,17 @@ export const SuperAdminLayout: React.FC = () => {
                             }}
                           >
                             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
-                              <span style={{ fontSize: '13.5px', fontWeight: 700, color: '#0F172A' }}>
-                                {n.title || n.type || 'Notification'}
+                              <span style={{ fontSize: '13.5px', fontWeight: 700, color: '#0F274D' }}>
+                                {n.title || n.eventCode || 'Notification'}
                               </span>
-                              <span style={{ fontSize: '11px', color: '#64748B', flexShrink: 0 }}>
-                                {n.createdAt ? new Date(n.createdAt).toLocaleDateString('en-IN') : ''}
+                              <span style={{ fontSize: '11px', color: '#14376E', fontWeight: 700, flexShrink: 0 }}>
+                                {target.actionLabel} →
                               </span>
                             </div>
                             <div style={{ fontSize: '12.5px', color: '#475569', lineHeight: 1.35 }}>
+                              {n.customerName && n.customerName !== 'Platform Broadcast' && (
+                                <strong style={{ color: '#0F274D', marginRight: '6px' }}>{n.customerName}:</strong>
+                              )}
                               {n.message || '—'}
                             </div>
                           </button>
@@ -427,9 +422,9 @@ export const SuperAdminLayout: React.FC = () => {
                     style={{
                       padding: '10px 14px',
                       border: 'none',
-                      borderTop: '1px solid #E2E8F0',
-                      background: '#F8FAFC',
-                      color: '#4F46E5',
+                      borderTop: '1px solid #E7E0CE',
+                      background: '#FAF7EE',
+                      color: '#14376E',
                       fontSize: '13px',
                       fontWeight: 700,
                       cursor: 'pointer',
@@ -442,15 +437,15 @@ export const SuperAdminLayout: React.FC = () => {
               )}
             </div>
 
-            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', padding: '5px 10px 5px 6px', borderRadius: '12px', background: '#F8FAFC', border: '1px solid #E2E8F0' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '10px', padding: '5px 12px 5px 6px', borderRadius: '999px', background: '#FFFFFF', border: '1px solid #DFD7C4' }}>
               <div
                 style={{
                   width: '34px',
                   height: '34px',
-                  borderRadius: '10px',
-                  background: 'linear-gradient(135deg, #4F46E5, #2563EB)',
+                  borderRadius: '999px',
+                  background: '#0F274D',
                   color: '#FFFFFF',
-                  fontSize: '13.5px',
+                  fontSize: '13px',
                   fontWeight: 700,
                   display: 'flex',
                   alignItems: 'center',
@@ -461,10 +456,10 @@ export const SuperAdminLayout: React.FC = () => {
                 {(user?.fullName || user?.username || 'SA').slice(0, 2).toUpperCase()}
               </div>
               <div style={{ textAlign: 'left', lineHeight: 1.25 }}>
-                <div style={{ fontSize: '13.5px', fontWeight: 700, color: '#0F172A' }}>
+                <div style={{ fontSize: '13px', fontWeight: 700, color: '#0F274D' }}>
                   {user?.fullName || user?.username}
                 </div>
-                <div style={{ fontSize: '11.5px', color: '#4338CA', fontWeight: 700 }}>
+                <div style={{ fontSize: '11px', color: '#475569', fontWeight: 600 }}>
                   {user?.role}
                 </div>
               </div>
@@ -472,7 +467,7 @@ export const SuperAdminLayout: React.FC = () => {
           </div>
         </header>
 
-        <main className="sa-main" style={{ padding: isMobile ? '16px' : '24px 28px' }}>
+        <main className="sa-main" style={{ padding: isMobile ? '14px' : '22px 24px' }}>
           <div className="sa-container">
             <Outlet />
           </div>
@@ -518,7 +513,7 @@ export const SuperAdminLayout: React.FC = () => {
                 onChange={(e) => setNewPassword(e.target.value)}
                 style={{ width: '100%', padding: '10px 12px', borderRadius: '10px', border: '1px solid #CBD5E1', marginBottom: '14px', boxSizing: 'border-box', fontSize: '14px' }}
               />
-              <button type="submit" style={{ width: '100%', padding: '10px 16px', borderRadius: '10px', border: 'none', background: 'linear-gradient(135deg, #4F46E5, #2563EB)', color: '#fff', fontSize: '14px', fontWeight: 600, cursor: 'pointer' }}>
+              <button type="submit" style={{ width: '100%', padding: '10px 16px', borderRadius: '10px', border: 'none', background: 'linear-gradient(135deg, #123368, #1C488D)', color: '#fff', fontSize: '14px', fontWeight: 600, cursor: 'pointer' }}>
                 Update Password
               </button>
             </form>

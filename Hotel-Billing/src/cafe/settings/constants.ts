@@ -7,6 +7,7 @@ import {
   Printer,
   Grid,
   Globe,
+  ShieldCheck,
 } from 'lucide-react';
 
 export type SettingsTab =
@@ -17,6 +18,7 @@ export type SettingsTab =
   | 'printer'
   | 'tables'
   | 'language'
+  | 'legal'
   | 'account'
   | 'plans';
 
@@ -94,7 +96,7 @@ export const getCategorizedTabItems = (t: any, tr?: (text: string) => string): S
     items: [
       { id: 'printer', label: t.tabPrinter || 'Hardware & Thermal Printer', icon: React.createElement(Printer, { size: 15 }) },
       { id: 'tables', label: t.tabTables || 'Tables & Floor Layout', icon: React.createElement(Grid, { size: 15 }) },
-      { id: 'account', label: t.tabAccount || 'Security & Data Reset', icon: React.createElement(Shield, { size: 15 }) },
+      { id: 'legal', label: 'Legal & Privacy', icon: React.createElement(ShieldCheck, { size: 15 }) },
     ],
   },
 ];

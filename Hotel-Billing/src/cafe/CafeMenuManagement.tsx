@@ -835,15 +835,6 @@ export const CafeMenuManagement: React.FC = () => {
       },
     },
     {
-      header: 'PREP TIME',
-      render: (row: CafeMenuItem) => (
-        <div style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: '0.82rem', color: 'var(--text-secondary, #7B6252)' }}>
-          <Clock size={13} color="var(--text-secondary, #7B6252)" />
-          <span>{row.preparationTimeMins} mins</span>
-        </div>
-      ),
-    },
-    {
       header: 'STATUS',
       render: (row: CafeMenuItem) => (
         <CafeBadge
@@ -1360,43 +1351,6 @@ export const CafeMenuManagement: React.FC = () => {
               </div>
               {touched.hsnCode && formErrors.hsnCode && (
                 <div className="menu-mobile-error-text">{formErrors.hsnCode}</div>
-              )}
-            </div>
-
-            <div className="menu-mobile-field">
-              <label className="menu-mobile-label" htmlFor="menu-item-prep">
-                <span>Prep Time (mins)</span>
-              </label>
-              <div
-                className={`menu-mobile-input-wrap ${
-                  touched.preparationTimeMins && formErrors.preparationTimeMins ? 'is-error' : ''
-                }`}
-              >
-                <Clock size={15} color="#9B8270" />
-                <input
-                  id="menu-item-prep"
-                  type="number"
-                  min="0"
-                  max="180"
-                  className="menu-mobile-input"
-                  placeholder="5"
-                  value={prepTimeInput}
-                  onChange={(e) => {
-                    const val = e.target.value;
-                    setPrepTimeInput(val);
-                    const num = val.trim() === '' ? 0 : Number(val);
-                    setItemForm((prev) => ({ ...prev, preparationTimeMins: isNaN(num) ? 0 : num }));
-                  }}
-                  onBlur={() => {
-                    setTouched((prev) => ({ ...prev, preparationTimeMins: true }));
-                    const num = prepTimeInput.trim() === '' ? 5 : Number(prepTimeInput);
-                    const err = validateItemForm({ ...itemForm, preparationTimeMins: num }).preparationTimeMins;
-                    setFormErrors((prev) => ({ ...prev, preparationTimeMins: err || '' }));
-                  }}
-                />
-              </div>
-              {touched.preparationTimeMins && formErrors.preparationTimeMins && (
-                <div className="menu-mobile-error-text">{formErrors.preparationTimeMins}</div>
               )}
             </div>
           </div>

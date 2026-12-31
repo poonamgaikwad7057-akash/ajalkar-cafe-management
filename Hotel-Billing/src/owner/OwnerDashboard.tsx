@@ -28,7 +28,7 @@ import {
   CreditCard,
   QrCode,
   Banknote,
-  DollarSign,
+  IndianRupee,
 } from 'lucide-react';
 import { useCafeLanguage } from '../cafe/useCafeLanguage';
 import './ownerStyles.css';
@@ -59,13 +59,13 @@ interface StarItemDisplay {
 }
 
 export const OwnerDashboard: React.FC = () => {
-  const { business } = useAuth();
+  const { business, selectedBranchId } = useAuth();
   const businessId = business?.id;
   const navigate = useNavigate();
   const { tr, tDb } = useCafeLanguage();
 
   const [branches, setBranches] = useState<CafeBranch[]>([]);
-  const selectedBranchScope = 'ALL';
+  const selectedBranchScope = selectedBranchId != null ? String(selectedBranchId) : 'ALL';
   const [loading, setLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [accentColor, setAccentColor] = useState<string>('#C18553');
@@ -143,9 +143,13 @@ export const OwnerDashboard: React.FC = () => {
       try {
         const bills = await cafeService.getBills(undefined, undefined, businessId);
         if (Array.isArray(bills)) {
-          realBills = bills;
+          const scopedBills =
+            selectedBranchId != null
+              ? bills.filter((b: any) => Number((b as any).branchId || 1) === Number(selectedBranchId))
+              : bills;
+          realBills = scopedBills;
           // Sort bills by creation date descending so newest bills show up first
-          const sorted = [...bills].sort(
+          const sorted = [...scopedBills].sort(
             (a: any, b: any) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime()
           );
           setAllRecentBills(sorted.slice(0, 8));
@@ -308,7 +312,7 @@ export const OwnerDashboard: React.FC = () => {
         if (parsed.brandName) setBrandName(parsed.brandName);
       } catch {}
     }
-  }, [businessId]);
+  }, [businessId, selectedBranchId]);
 
   // Real-Time Event Subscription: Updates dashboard automatically without page refresh!
   useRealTimeSync(
